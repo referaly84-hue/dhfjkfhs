@@ -1026,6 +1026,584 @@ export function createChannelsController(ctx: ChannelsServerContext) {
     return { buffer, svg };
   }
 
+  function isCupPlayoffRoundLabel(rLabel: string): boolean {
+    const s = String(rLabel || "").toLowerCase();
+    if (!s) return false;
+    return /1\/16|1\/8|1\/4|1\/2|полуфинал|финал|суперфинал|плей-офф|плэй-офф|отборочн|путь регионов/.test(s);
+  }
+
+  function hasCupPlayoffActive(seasonFx: any[]): boolean {
+    const cupFx = (seasonFx || []).filter((f: any) => String(f?.comp || "").toLowerCase() === "cup");
+    const koFx = cupFx.filter((f: any) => {
+      const cp = String(f?.cupPath || "");
+      const stg = String(f?.cupStage || "");
+      return (
+        cp === "rpl_playoff" ||
+        cp === "regions_playoff" ||
+        cp === "superfinal" ||
+        stg.startsWith("rpl_playoff") ||
+        stg.startsWith("regions_") ||
+        stg === "superfinal"
+      );
+    });
+    if (koFx.some((f: any) => f.status === "done")) return true;
+    const grpFx = cupFx.filter((f: any) => f?.cupPath === "rpl_group");
+    if (grpFx.length > 0 && grpFx.every((f: any) => f.status === "done") && koFx.length > 0) return true;
+    return false;
+  }
+
+  function detectCupFocusStage(rLabel: string, roundFx?: any[]): string {
+    for (const f of roundFx || []) {
+      const stg = String(f?.cupStage || "");
+      if (stg) return stg;
+      if (f?.cupPath === "superfinal") return "superfinal";
+      if (f?.cupPath === "regions_qual") return "regions_qual";
+    }
+    const s = String(rLabel || "").toLowerCase();
+    if (!s) return "";
+    if (/суперфинал/.test(s)) return "superfinal";
+    if (/финал пути рпл/.test(s)) return "rpl_playoff_sf";
+    if (/путь рпл/.test(s) && /1\/4/.test(s)) return "rpl_playoff_qf";
+    if (/путь рпл/.test(s) && /1\/8/.test(s)) return "rpl_playoff_r16";
+    if (/финал пути регионов/.test(s)) return "regions_final";
+    if (/путь регионов/.test(s) && /1\/2|полуфинал/.test(s)) return "regions_sf";
+    if (/путь регионов/.test(s) && /1\/4/.test(s)) return "regions_qf";
+    if (/путь регионов/.test(s) && /этап\s*2/.test(s)) return "regions_r16_p2";
+    if (/путь регионов/.test(s) && /1\/8/.test(s)) return "regions_r16";
+    if (/отборочн/.test(s)) return "regions_qual";
+    return "";
+  }
+
+  function cupFixtureWinnerId(f: any): string | null {
+    if (!f || f.status !== "done") return null;
+    if (f.tech?.both) return null;
+    if (f.tech?.winner === "home") return f.home || null;
+    if (f.tech?.winner === "away") return f.away || null;
+    const hg = Number(f.hg ?? 0);
+    const ag = Number(f.ag ?? 0);
+    if (hg > ag) return f.home || null;
+    if (hg < ag) return f.away || null;
+    if (f.pen) {
+      if (f.pen.winner === "home") return f.home || null;
+      if (f.pen.winner === "away") return f.away || null;
+      const ph = Number(f.pen.hg ?? 0);
+      const pa = Number(f.pen.ag ?? 0);
+      if (ph > pa) return f.home || null;
+      if (pa > ph) return f.away || null;
+    }
+    return null;
+  }
+
+  function formatPenShort(f: any, teamAId?: string | null): string {
+    if (!f?.pen) return "";
+    const ph = Number(f.pen.hg ?? 0);
+    const pa = Number(f.pen.ag ?? 0);
+    if (teamAId && f.away === teamAId && f.home !== teamAId) return `пен. ${pa}:${ph}`;
+    return `пен. ${ph}:${pa}`;
+  }
+
+  interface CupBracketSlot {
+    teamAId: string | null;
+    teamAName: string;
+    teamBId: string | null;
+    teamBName: string;
+    scoreA: string;
+    scoreB: string;
+    winnerId: string | null;
+    status: "done" | "partial" | "scheduled" | "tbd";
+    note: string;
+    subTitle?: string;
+  }
+
+  function buildTwoLegTieSlot(leg1: any, leg2: any, fallbackA: string, fallbackB: string): CupBracketSlot {
+    if (!leg1 && !leg2) {
+      return {
+        teamAId: null,
+        teamAName: fallbackA,
+        teamBId: null,
+        teamBName: fallbackB,
+        scoreA: "",
+        scoreB: "",
+        winnerId: null,
+        status: "tbd",
+        note: "Ожидается жеребьёвка",
+      };
+    }
+    const teamAId = leg2?.home || leg1?.away || null;
+    const teamBId = leg2?.away || leg1?.home || null;
+    const teamAName = teamAId ? ctx.tn(teamAId) : fallbackA;
+    const teamBName = teamBId ? ctx.tn(teamBId) : fallbackB;
+    const l1Done = leg1?.status === "done";
+    const l2Done = leg2?.status === "done";
+
+    let goalsA = 0;
+    let goalsB = 0;
+    const l1ScoreForAB = (f: any): string => {
+      if (!f || f.status !== "done") return "—";
+      const gA = f.home === teamAId ? Number(f.hg ?? 0) : Number(f.ag ?? 0);
+      const gB = f.home === teamBId ? Number(f.hg ?? 0) : Number(f.ag ?? 0);
+      return `${gA}:${gB}`;
+    };
+
+    if (l1Done) {
+      goalsA += leg1.home === teamAId ? Number(leg1.hg ?? 0) : Number(leg1.ag ?? 0);
+      goalsB += leg1.home === teamBId ? Number(leg1.hg ?? 0) : Number(leg1.ag ?? 0);
+    }
+    if (l2Done) {
+      goalsA += leg2.home === teamAId ? Number(leg2.hg ?? 0) : Number(leg2.ag ?? 0);
+      goalsB += leg2.home === teamBId ? Number(leg2.hg ?? 0) : Number(leg2.ag ?? 0);
+    }
+
+    if (l1Done && l2Done) {
+      let winnerId: string | null = null;
+      if (leg2.tech?.winner === "home") winnerId = leg2.home || null;
+      else if (leg2.tech?.winner === "away") winnerId = leg2.away || null;
+      else if (goalsA > goalsB) winnerId = teamAId;
+      else if (goalsB > goalsA) winnerId = teamBId;
+      else if (leg2.pen) {
+        if (leg2.pen.winner === "home") winnerId = leg2.home || null;
+        else if (leg2.pen.winner === "away") winnerId = leg2.away || null;
+        else {
+          const ph = Number(leg2.pen.hg ?? 0);
+          const pa = Number(leg2.pen.ag ?? 0);
+          winnerId = ph > pa ? (leg2.home || null) : (pa > ph ? (leg2.away || null) : null);
+        }
+      }
+      const penTxt = leg2.pen ? ` · ${formatPenShort(leg2, teamAId)}` : "";
+      const note = leg2.tech?.winner
+        ? `Тех. победа · 1М ${l1ScoreForAB(leg1)}`
+        : `1М ${l1ScoreForAB(leg1)} · 2М ${l1ScoreForAB(leg2)}${penTxt}`;
+      return {
+        teamAId,
+        teamAName,
+        teamBId,
+        teamBName,
+        scoreA: String(goalsA),
+        scoreB: String(goalsB),
+        winnerId,
+        status: "done",
+        note,
+      };
+    }
+
+    if (l1Done && !l2Done) {
+      const l2Date = leg2?.date ? ` (${ctx.ruDateStr(leg2.date).replace(/ \d{4}.*$/, "")})` : "";
+      return {
+        teamAId,
+        teamAName,
+        teamBId,
+        teamBName,
+        scoreA: String(goalsA),
+        scoreB: String(goalsB),
+        winnerId: null,
+        status: "partial",
+        note: `1М ${l1ScoreForAB(leg1)} · ответный ожид.${l2Date}`,
+      };
+    }
+
+    if (!l1Done && l2Done) {
+      return {
+        teamAId,
+        teamAName,
+        teamBId,
+        teamBName,
+        scoreA: String(goalsA),
+        scoreB: String(goalsB),
+        winnerId: null,
+        status: "partial",
+        note: `2М ${l1ScoreForAB(leg2)}`,
+      };
+    }
+
+    const dTxt = leg1?.date ? `1-й матч: ${ctx.ruDateStr(leg1.date).replace(/ \d{4}.*$/, "")}` : "2 матча · ожидается";
+    return {
+      teamAId,
+      teamAName,
+      teamBId,
+      teamBName,
+      scoreA: "–",
+      scoreB: "–",
+      winnerId: null,
+      status: "scheduled",
+      note: dTxt,
+    };
+  }
+
+  function buildSingleLegSlot(f: any, fallbackA: string, fallbackB: string): CupBracketSlot {
+    if (!f) {
+      return {
+        teamAId: null,
+        teamAName: fallbackA,
+        teamBId: null,
+        teamBName: fallbackB,
+        scoreA: "",
+        scoreB: "",
+        winnerId: null,
+        status: "tbd",
+        note: "Ожидается",
+      };
+    }
+    const teamAId = f.home || null;
+    const teamBId = f.away || null;
+    const teamAName = teamAId ? ctx.tn(teamAId) : fallbackA;
+    const teamBName = teamBId ? ctx.tn(teamBId) : fallbackB;
+    if (f.status === "done") {
+      const winnerId = cupFixtureWinnerId(f);
+      const penTxt = f.pen ? ` · ${formatPenShort(f, teamAId)}` : "";
+      const note = f.tech?.winner ? "Тех. победа" : `Итог${penTxt}`;
+      return {
+        teamAId,
+        teamAName,
+        teamBId,
+        teamBName,
+        scoreA: String(Number(f.hg ?? 0)),
+        scoreB: String(Number(f.ag ?? 0)),
+        winnerId,
+        status: "done",
+        note,
+      };
+    }
+    const dTxt = f.date ? ctx.ruDateStr(f.date).replace(/ \d{4}.*$/, "") : "Ожидается";
+    return {
+      teamAId,
+      teamAName,
+      teamBId,
+      teamBName,
+      scoreA: "–",
+      scoreB: "–",
+      winnerId: null,
+      status: "scheduled",
+      note: f.time ? `${dTxt} · ${f.time}` : dTxt,
+    };
+  }
+
+  function pairTwoLegStage(stageFx: any[], tieIds: string[], fallbackPrefixA: string, fallbackPrefixB: string): CupBracketSlot[] {
+    if (!tieIds.length) {
+      const grouped = new Map<string, { leg1?: any; leg2?: any }>();
+      for (const f of stageFx) {
+        const key = String(f.tieId || [f.home, f.away].filter(Boolean).sort().join("__"));
+        if (!grouped.has(key)) grouped.set(key, {});
+        const entry = grouped.get(key)!;
+        if (Number(f.leg) === 2) entry.leg2 = f;
+        else entry.leg1 = f;
+      }
+      return Array.from(grouped.values()).map((e, i) =>
+        buildTwoLegTieSlot(e.leg1, e.leg2, `${fallbackPrefixA} ${i + 1}`, `${fallbackPrefixB} ${i + 1}`)
+      );
+    }
+    const usedIds = new Set<string>();
+    return tieIds.map((tid, idx) => {
+      const matching = stageFx.filter((f) => f.tieId === tid);
+      let leg1 = matching.find((f) => Number(f.leg) === 1);
+      let leg2 = matching.find((f) => Number(f.leg) === 2);
+      if (!leg1 && !leg2) {
+        const remaining = stageFx.filter((f) => !usedIds.has(String(f.id || "")));
+        const groupedByPair = new Map<string, any[]>();
+        for (const f of remaining) {
+          const pk = [f.home, f.away].filter(Boolean).sort().join("__");
+          if (!groupedByPair.has(pk)) groupedByPair.set(pk, []);
+          groupedByPair.get(pk)!.push(f);
+        }
+        const firstPair = Array.from(groupedByPair.values())[0];
+        if (firstPair) {
+          leg1 = firstPair.find((f) => Number(f.leg) === 1) || firstPair[0];
+          leg2 = firstPair.find((f) => Number(f.leg) === 2) || (firstPair.length > 1 ? firstPair[1] : undefined);
+        }
+      }
+      if (leg1?.id) usedIds.add(String(leg1.id));
+      if (leg2?.id) usedIds.add(String(leg2.id));
+      return buildTwoLegTieSlot(
+        leg1,
+        leg2,
+        `${fallbackPrefixA} ${idx + 1}`,
+        `${fallbackPrefixB} ${idx + 1}`
+      );
+    });
+  }
+
+  async function renderCupPlayoffBracketPng(
+    title: string,
+    subtitle: string,
+    focusStage = "",
+    rLabel = ""
+  ): Promise<{ buffer: Buffer; svg: string }> {
+    const meta = COMP_META.cup || COMP_META.rpl;
+    const cupFx = ctx.seasonFx().filter((f: any) => String(f?.comp || "").toLowerCase() === "cup");
+
+    // Ранние отборочные раунды Пути регионов (до формирования сетки 1/8)
+    if (focusStage === "regions_qual" && rLabel) {
+      const roundFx = cupFx.filter((f: any) => ctx.roundLabel(f) === rLabel);
+      const logos = new Map<string, string>();
+      for (const f of roundFx) {
+        for (const tid of [f.home, f.away]) {
+          if (tid && !logos.has(tid)) {
+            const name = ctx.tn(tid);
+            logos.set(tid, await resolveLogoDataUri(ctx.teamLogo(tid), name, ctx.getTeamColors(name)));
+          }
+        }
+      }
+      const cols = 2;
+      const rows = Math.max(1, Math.ceil(roundFx.length / cols));
+      const cardH = 66;
+      const gapY = 12;
+      const startY = 158;
+      const height = Math.max(420, startY + rows * (cardH + gapY) + 64);
+      const cardsSvg = roundFx.map((f: any, idx: number) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const cx = col === 0 ? 48 : 616;
+        const cy = startY + row * (cardH + gapY);
+        const slot = buildSingleLegSlot(f, "—", "—");
+        const wA = slot.status === "done" && slot.winnerId === slot.teamAId;
+        const wB = slot.status === "done" && slot.winnerId === slot.teamBId;
+        const uriA = slot.teamAId ? logos.get(slot.teamAId) || "" : "";
+        const uriB = slot.teamBId ? logos.get(slot.teamBId) || "" : "";
+        const accent = slot.status === "done" ? "#22c55e" : "#475569";
+        return `
+          <g>
+            <rect x="${cx}" y="${cy}" width="536" height="${cardH}" rx="12" fill="#0b1220" stroke="#ffffff" stroke-opacity="0.14"/>
+            <rect x="${cx}" y="${cy}" width="5" height="${cardH}" rx="2.5" fill="${accent}"/>
+            ${uriA ? `<image href="${uriA}" x="${cx + 18}" y="${cy + 9}" width="20" height="20"/>` : ""}
+            <text x="${cx + 46}" y="${cy + 24}" fill="${wA ? "#ffffff" : slot.status === "done" ? "#94a3b8" : "#e2e8f0"}" font-family="'Noto Sans',sans-serif" font-weight="${wA ? 800 : 600}" font-size="14">${svgEsc(truncText(slot.teamAName, 26))}</text>
+            <text x="${cx + 516}" y="${cy + 25}" text-anchor="end" fill="${wA ? "#facc15" : "#cbd5e1"}" font-family="'JetBrains Mono',monospace" font-weight="800" font-size="16">${svgEsc(slot.scoreA)}</text>
+            <line x1="${cx + 16}" y1="${cy + 33}" x2="${cx + 520}" y2="${cy + 33}" stroke="#ffffff" stroke-opacity="0.08"/>
+            ${uriB ? `<image href="${uriB}" x="${cx + 18}" y="${cy + 37}" width="20" height="20"/>` : ""}
+            <text x="${cx + 46}" y="${cy + 52}" fill="${wB ? "#ffffff" : slot.status === "done" ? "#94a3b8" : "#e2e8f0"}" font-family="'Noto Sans',sans-serif" font-weight="${wB ? 800 : 600}" font-size="14">${svgEsc(truncText(slot.teamBName, 26))}</text>
+            <text x="${cx + 516}" y="${cy + 53}" text-anchor="end" fill="${wB ? "#facc15" : "#cbd5e1"}" font-family="'JetBrains Mono',monospace" font-weight="800" font-size="16">${svgEsc(slot.scoreB)}</text>
+            ${f.pen ? `<text x="${cx + 468}" y="${cy + 37}" text-anchor="end" fill="#f59e0b" font-family="'JetBrains Mono',monospace" font-size="10.5">${svgEsc(formatPenShort(f, slot.teamAId))}</text>` : ""}
+          </g>
+        `;
+      }).join("");
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${height}" viewBox="0 0 1200 ${height}">
+        <defs><linearGradient id="qbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#070b14"/><stop offset="100%" stop-color="#111827"/></linearGradient>
+        <linearGradient id="qbar" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="${meta.primary}"/><stop offset="100%" stop-color="${meta.secondary}"/></linearGradient></defs>
+        <rect width="1200" height="${height}" fill="url(#qbg)"/>
+        <rect x="0" y="0" width="1200" height="6" fill="url(#qbar)"/>
+        <rect x="48" y="28" width="290" height="32" rx="6" fill="url(#qbar)"/>
+        <text x="64" y="49" fill="#ffffff" font-family="'Noto Sans Display',sans-serif" font-weight="800" font-size="14">${svgEsc(meta.title)}</text>
+        <text x="48" y="104" fill="#ffffff" font-family="'Noto Sans Display',sans-serif" font-weight="900" font-size="31">${svgEsc(truncText(title, 44))}</text>
+        <text x="1152" y="100" text-anchor="end" fill="#94a3b8" font-family="'Noto Sans',sans-serif" font-weight="600" font-size="17">${svgEsc(truncText(subtitle, 42))}</text>
+        <text x="48" y="142" fill="#f59e0b" font-family="'Noto Sans Display',sans-serif" font-weight="800" font-size="14" letter-spacing="1">${svgEsc(rLabel.toUpperCase())}</text>
+        ${cardsSvg}
+        <circle cx="54" cy="${height - 28}" r="5.5" fill="#22c55e"/>
+        <text x="67" y="${height - 23}" fill="#94a3b8" font-family="'Noto Sans',sans-serif" font-size="13">Матч на вылет: победитель проходит в следующий раунд Пути регионов</text>
+      </svg>`;
+      const buffer = await renderSvgToPngBuffer(svg, 2400);
+      return { buffer, svg };
+    }
+
+    const byStage = (stage: string) => cupFx.filter((f: any) => f.cupStage === stage);
+    const rplR16 = pairTwoLegStage(byStage("rpl_playoff_r16"), ["r16_1", "r16_2", "r16_3", "r16_4"], "Победитель гр.", "2-е место");
+    const rplQF = pairTwoLegStage(byStage("rpl_playoff_qf"), ["qf_1", "qf_2"], "Победитель 1/8", "Победитель 1/8");
+    const rplSF = pairTwoLegStage(byStage("rpl_playoff_sf"), ["sf_1"], "Победитель 1/4", "Победитель 1/4")[0];
+
+    const regR16Raw = byStage("regions_r16");
+    const regR16: CupBracketSlot[] = [0, 1, 2, 3].map((i) =>
+      buildSingleLegSlot(regR16Raw[i], "Отбор регионов", "3-е место гр.")
+    );
+    const regR16P2Raw = byStage("regions_r16_p2");
+    const regR16P2: CupBracketSlot[] = [0, 1, 2, 3].map((i) =>
+      buildSingleLegSlot(regR16P2Raw[i], "Победитель Эт. 1", "Выбывший 1/8 РПЛ")
+    );
+    const regQFRaw = byStage("regions_qf");
+    const regQF: CupBracketSlot[] = [0, 1].map((i) =>
+      buildSingleLegSlot(regQFRaw[i], "Победитель 1/8", "Победитель 1/8")
+    );
+    const regSFRaw = byStage("regions_sf");
+    const regSF: CupBracketSlot[] = [0, 1].map((i) =>
+      buildSingleLegSlot(regSFRaw[i], "Победитель 1/4 Рег.", "Выбывший 1/4 РПЛ")
+    );
+    const regFinFx = byStage("regions_final")[0];
+    const regFin = buildSingleLegSlot(regFinFx, "Победитель 1/2", "Победитель 1/2");
+
+    const superFinalFx = cupFx.find((f: any) => f.cupStage === "superfinal" || f.cupPath === "superfinal");
+    const superFinal = buildSingleLegSlot(superFinalFx, "Победитель Пути РПЛ", "Победитель Регионов");
+
+    // Preload all unique team logos in one pass
+    const logos = new Map<string, string>();
+    const allSlots = [...rplR16, ...rplQF, rplSF, ...regR16, ...regR16P2, ...regQF, ...regSF, regFin, superFinal];
+    for (const sl of allSlots) {
+      for (const tid of [sl?.teamAId, sl?.teamBId]) {
+        if (tid && !logos.has(tid)) {
+          const name = ctx.tn(tid);
+          logos.set(tid, await resolveLogoDataUri(ctx.teamLogo(tid), name, ctx.getTeamColors(name)));
+        }
+      }
+    }
+
+    const renderTieCard = (
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      slot: CupBracketSlot,
+      opts: { highlight?: boolean; compact?: boolean; badge?: string; goldBorder?: boolean } = {}
+    ): string => {
+      const compact = Boolean(opts.compact);
+      const isHighlight = Boolean(opts.highlight);
+      const stroke = opts.goldBorder ? "#facc15" : isHighlight ? meta.primary : "#ffffff";
+      const strokeOp = opts.goldBorder ? 0.72 : isHighlight ? 0.8 : 0.14;
+      const strokeW = opts.goldBorder || isHighlight ? 2 : 1;
+      const barClr =
+        slot.status === "done"
+          ? "#22c55e"
+          : slot.status === "partial"
+            ? "#38bdf8"
+            : opts.goldBorder
+              ? "#facc15"
+              : "#334155";
+      const wA = slot.status === "done" && Boolean(slot.winnerId) && slot.winnerId === slot.teamAId;
+      const wB = slot.status === "done" && Boolean(slot.winnerId) && slot.winnerId === slot.teamBId;
+      const scoreColor = (isWin: boolean) =>
+        isWin ? "#facc15" : slot.status === "partial" ? "#38bdf8" : slot.status === "done" ? "#94a3b8" : "#64748b";
+      const nameColor = (isWin: boolean, tid: string | null) => {
+        if (!tid) return "#64748b";
+        if (isWin) return "#ffffff";
+        if (slot.status === "done") return "#94a3b8";
+        return "#f1f5f9";
+      };
+      const uriA = slot.teamAId ? logos.get(slot.teamAId) || "" : "";
+      const uriB = slot.teamBId ? logos.get(slot.teamBId) || "" : "";
+      const maxChars = Math.max(12, Math.floor((w - (compact ? 68 : 76)) / (compact ? 6.9 : 7.6)));
+
+      if (compact) {
+        const yTop = y + (opts.badge ? 22 : 17);
+        const yDiv = y + (opts.badge ? 34 : h / 2 - 1);
+        const yBot = y + (opts.badge ? 49 : h - 13);
+        return `
+          <g>
+            <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="#0b1220" stroke="${stroke}" stroke-opacity="${strokeOp}" stroke-width="${strokeW}"/>
+            <rect x="${x}" y="${y}" width="4.5" height="${h}" rx="2.2" fill="${barClr}"/>
+            ${opts.badge ? `<text x="${x + 12}" y="${y + 12}" fill="#f59e0b" font-family="'Noto Sans Display',sans-serif" font-weight="800" font-size="9.5" letter-spacing="0.6">${svgEsc(opts.badge)}</text>` : ""}
+            ${uriA ? `<image href="${uriA}" x="${x + 11}" y="${yTop - 12}" width="16" height="16"/>` : `<circle cx="${x + 19}" cy="${yTop - 4}" r="6" fill="#1e293b"/>`}
+            <text x="${x + 33}" y="${yTop}" fill="${nameColor(wA, slot.teamAId)}" font-family="'Noto Sans',sans-serif" font-weight="${wA ? 800 : 600}" font-size="12">${svgEsc(truncText(slot.teamAName, maxChars))}</text>
+            <text x="${x + w - 10}" y="${yTop}" text-anchor="end" fill="${scoreColor(wA)}" font-family="'JetBrains Mono',monospace" font-weight="800" font-size="13">${svgEsc(slot.scoreA)}</text>
+            <line x1="${x + 10}" y1="${yDiv}" x2="${x + w - 10}" y2="${yDiv}" stroke="#ffffff" stroke-opacity="0.07"/>
+            ${uriB ? `<image href="${uriB}" x="${x + 11}" y="${yBot - 12}" width="16" height="16"/>` : `<circle cx="${x + 19}" cy="${yBot - 4}" r="6" fill="#1e293b"/>`}
+            <text x="${x + 33}" y="${yBot}" fill="${nameColor(wB, slot.teamBId)}" font-family="'Noto Sans',sans-serif" font-weight="${wB ? 800 : 600}" font-size="12">${svgEsc(truncText(slot.teamBName, maxChars))}</text>
+            <text x="${x + w - 10}" y="${yBot}" text-anchor="end" fill="${scoreColor(wB)}" font-family="'JetBrains Mono',monospace" font-weight="800" font-size="13">${svgEsc(slot.scoreB)}</text>
+          </g>
+        `;
+      }
+
+      const row1Y = y + (opts.badge ? 34 : 25);
+      const divY = y + (opts.badge ? 46 : 38);
+      const row2Y = y + (opts.badge ? 66 : 58);
+      const footY = y + h - 10;
+      const badgeEl = opts.badge
+        ? `<text x="${x + 14}" y="${y + 16}" fill="${opts.goldBorder ? "#facc15" : "#38bdf8"}" font-family="'Noto Sans Display',sans-serif" font-weight="800" font-size="10.5" letter-spacing="0.8">${svgEsc(opts.badge)}</text>`
+        : "";
+      return `
+        <g>
+          <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="#0b1220" stroke="${stroke}" stroke-opacity="${strokeOp}" stroke-width="${strokeW}"/>
+          <rect x="${x}" y="${y}" width="5" height="${h}" rx="2.5" fill="${barClr}"/>
+          ${badgeEl}
+          ${uriA ? `<image href="${uriA}" x="${x + 14}" y="${row1Y - 15}" width="21" height="21"/>` : `<circle cx="${x + 24}" cy="${row1Y - 5}" r="8" fill="#1e293b"/>`}
+          <text x="${x + 42}" y="${row1Y}" fill="${nameColor(wA, slot.teamAId)}" font-family="'Noto Sans',sans-serif" font-weight="${wA ? 800 : 700}" font-size="13.5">${svgEsc(truncText(slot.teamAName, maxChars))}</text>
+          <text x="${x + w - 14}" y="${row1Y}" text-anchor="end" fill="${scoreColor(wA)}" font-family="'JetBrains Mono',monospace" font-weight="900" font-size="16">${svgEsc(slot.scoreA)}</text>
+          <line x1="${x + 14}" y1="${divY}" x2="${x + w - 14}" y2="${divY}" stroke="#ffffff" stroke-opacity="0.08"/>
+          ${uriB ? `<image href="${uriB}" x="${x + 14}" y="${row2Y - 15}" width="21" height="21"/>` : `<circle cx="${x + 24}" cy="${row2Y - 5}" r="8" fill="#1e293b"/>`}
+          <text x="${x + 42}" y="${row2Y}" fill="${nameColor(wB, slot.teamBId)}" font-family="'Noto Sans',sans-serif" font-weight="${wB ? 800 : 700}" font-size="13.5">${svgEsc(truncText(slot.teamBName, maxChars))}</text>
+          <text x="${x + w - 14}" y="${row2Y}" text-anchor="end" fill="${scoreColor(wB)}" font-family="'JetBrains Mono',monospace" font-weight="900" font-size="16">${svgEsc(slot.scoreB)}</text>
+          <text x="${x + 14}" y="${footY}" fill="${slot.status === "partial" ? "#7dd3fc" : "#64748b"}" font-family="'JetBrains Mono',monospace" font-size="10.5">${svgEsc(truncText(slot.note, Math.floor((w - 24) / 6.2)))}</text>
+        </g>
+      `;
+    };
+
+    const connectorPair = (x1: number, yA: number, yB: number, x2: number, yMid: number, color = "#334155") => {
+      const mx = Math.round((x1 + x2) / 2);
+      return `<path d="M${x1},${yA} H${mx} V${yB} H${x1} M${mx},${yMid} H${x2}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`;
+    };
+
+    // Upper section: Путь РПЛ (y: 146..610)
+    const rplR16Y = [194, 298, 402, 506]; // h = 90 -> centers: 239, 343, 447, 551
+    const rplQFY = [246, 454]; // h = 90 -> centers: 291, 499
+    const rplSFY = 348; // h = 94 -> center: 395
+    const sfCardY = 337; // h = 116 -> center: 395
+
+    const colHead = (x: number, w: number, y: number, label: string, active: boolean) =>
+      `<rect x="${x}" y="${y}" width="${w}" height="24" rx="6" fill="${active ? meta.primary : "#131d31"}" fill-opacity="${active ? 0.9 : 1}"/>` +
+      `<text x="${x + w / 2}" y="${y + 16}" text-anchor="middle" fill="${active ? "#ffffff" : "#94a3b8"}" font-family="'Noto Sans Display',sans-serif" font-weight="800" font-size="11.5" letter-spacing="0.8">${svgEsc(label)}</text>`;
+
+    const rplMarkup = [
+      colHead(48, 258, 162, "1/8 ФИНАЛА · 2 МАТЧА", focusStage === "rpl_playoff_r16"),
+      colHead(344, 258, 162, "1/4 ФИНАЛА · 2 МАТЧА", focusStage === "rpl_playoff_qf"),
+      colHead(640, 250, 162, "ФИНАЛ ПУТИ РПЛ", focusStage === "rpl_playoff_sf"),
+      colHead(926, 226, 162, "СУПЕРФИНАЛ", focusStage === "superfinal"),
+      // Connectors
+      connectorPair(306, 239, 343, 344, 291, focusStage === "rpl_playoff_r16" ? meta.primary : "#334155"),
+      connectorPair(306, 447, 551, 344, 499, focusStage === "rpl_playoff_r16" ? meta.primary : "#334155"),
+      connectorPair(602, 291, 499, 640, 395, focusStage === "rpl_playoff_qf" ? meta.primary : "#334155"),
+      `<line x1="890" y1="395" x2="926" y2="395" stroke="${focusStage === "rpl_playoff_sf" || focusStage === "superfinal" ? "#facc15" : "#475569"}" stroke-width="2.2"/>`,
+      // R16 cards
+      ...rplR16.map((sl, i) => renderTieCard(48, rplR16Y[i], 258, 90, sl, { highlight: focusStage === "rpl_playoff_r16" })),
+      // QF cards
+      ...rplQF.map((sl, i) => renderTieCard(344, rplQFY[i], 258, 90, sl, { highlight: focusStage === "rpl_playoff_qf" })),
+      // RPL Final card
+      renderTieCard(640, rplSFY, 250, 94, rplSF, { highlight: focusStage === "rpl_playoff_sf" }),
+      // Superfinal card
+      renderTieCard(926, sfCardY, 226, 116, superFinal, { highlight: focusStage === "superfinal", goldBorder: true, badge: "ЛУЖНИКИ · МОСКВА" }),
+    ].join("");
+
+    // Lower section: Путь регионов (y: 626..920)
+    const regY4 = [676, 738, 800, 862]; // h = 54 -> centers: 703, 765, 827, 889
+    const regQFY = [704, 828]; // h = 60 -> centers: 734, 858
+    const regSFY = [676, 740]; // h = 54 -> centers: 703, 767
+    const regFinY = 824; // h = 84 -> center: 866
+
+    const regMarkup = [
+      colHead(48, 258, 646, "1/8 (ЭТАП 1 · НА ВЫЛЕТ)", focusStage === "regions_r16"),
+      colHead(344, 258, 646, "1/8 (ЭТ. 2 · + ВЫБЫВШИЕ РПЛ)", focusStage === "regions_r16_p2"),
+      colHead(640, 250, 646, "1/4 ФИНАЛА", focusStage === "regions_qf"),
+      colHead(926, 226, 646, "1/2 И ФИНАЛ РЕГИОНОВ", focusStage === "regions_sf" || focusStage === "regions_final"),
+      // Connectors
+      ...regY4.map((ry) => `<line x1="306" y1="${ry + 27}" x2="344" y2="${ry + 27}" stroke="#334155" stroke-width="1.6"/>`),
+      connectorPair(602, 703, 765, 640, 734, "#334155"),
+      connectorPair(602, 827, 889, 640, 858, "#334155"),
+      `<path d="M890,734 H908 V703 H926 M890,858 H908 V767 H926" fill="none" stroke="#334155" stroke-width="1.8" stroke-linejoin="round"/>`,
+      `<line x1="1039" y1="794" x2="1039" y2="824" stroke="#475569" stroke-width="1.6" stroke-dasharray="3,3"/>`,
+      // Dashed path from Regions Final up to Superfinal
+      `<path d="M1152,866 H1168 V395 H1152" fill="none" stroke="#facc15" stroke-opacity="0.55" stroke-width="1.8" stroke-dasharray="5,4"/>`,
+      // Stage cards
+      ...regR16.map((sl, i) => renderTieCard(48, regY4[i], 258, 54, sl, { compact: true, highlight: focusStage === "regions_r16" })),
+      ...regR16P2.map((sl, i) => renderTieCard(344, regY4[i], 258, 54, sl, { compact: true, highlight: focusStage === "regions_r16_p2" })),
+      ...regQF.map((sl, i) => renderTieCard(640, regQFY[i], 250, 60, sl, { compact: true, highlight: focusStage === "regions_qf" })),
+      ...regSF.map((sl, i) => renderTieCard(926, regSFY[i], 226, 54, sl, { compact: true, highlight: focusStage === "regions_sf" })),
+      renderTieCard(926, regFinY, 226, 84, regFin, { compact: true, highlight: focusStage === "regions_final", goldBorder: true, badge: "ФИНАЛ РЕГИОНОВ" }),
+    ].join("");
+
+    const height = 972;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${height}" viewBox="0 0 1200 ${height}">
+      <defs>
+        <linearGradient id="pbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#070b14"/><stop offset="100%" stop-color="#111827"/></linearGradient>
+        <linearGradient id="pbar" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="${meta.primary}"/><stop offset="100%" stop-color="${meta.secondary}"/></linearGradient>
+      </defs>
+      <rect width="1200" height="${height}" fill="url(#pbg)"/>
+      <rect x="0" y="0" width="1200" height="6" fill="url(#pbar)"/>
+      <rect x="48" y="28" width="290" height="32" rx="6" fill="url(#pbar)"/>
+      <text x="64" y="49" fill="#ffffff" font-family="'Noto Sans Display',sans-serif" font-weight="800" font-size="14">${svgEsc(meta.title)}</text>
+      <text x="48" y="102" fill="#ffffff" font-family="'Noto Sans Display',sans-serif" font-weight="900" font-size="33">${svgEsc(truncText(title, 36))}</text>
+      <text x="1152" y="99" text-anchor="end" fill="#94a3b8" font-family="'Noto Sans',sans-serif" font-weight="600" font-size="16">${svgEsc(truncText(subtitle, 48))}</text>
+      <line x1="48" y1="122" x2="1152" y2="122" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="48" y="148" fill="#f8fafc" font-family="'Noto Sans Display',sans-serif" font-weight="900" font-size="17" letter-spacing="0.8">ПУТЬ РПЛ</text>
+      <text x="158" y="147" fill="#64748b" font-family="'Noto Sans',sans-serif" font-size="12.5">Двухматчевое противостояние · проигравший спускается в Путь регионов</text>
+      ${rplMarkup}
+      <line x1="48" y1="614" x2="1152" y2="614" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="48" y="636" fill="#f8fafc" font-family="'Noto Sans Display',sans-serif" font-weight="900" font-size="16" letter-spacing="0.8">ПУТЬ РЕГИОНОВ</text>
+      <text x="206" y="635" fill="#64748b" font-family="'Noto Sans',sans-serif" font-size="12.5">Один матч на вылет · победитель выходит в Суперфинал</text>
+      ${regMarkup}
+      <circle cx="54" cy="944" r="5.5" fill="#22c55e"/>
+      <text x="67" y="949" fill="#94a3b8" font-family="'Noto Sans',sans-serif" font-size="13">Противостояние завершено</text>
+      <circle cx="282" cy="944" r="5.5" fill="#38bdf8"/>
+      <text x="295" y="949" fill="#94a3b8" font-family="'Noto Sans',sans-serif" font-size="13">Сыгран 1-й матч (по сумме)</text>
+      <circle cx="520" cy="944" r="5.5" fill="#facc15"/>
+      <text x="533" y="949" fill="#94a3b8" font-family="'Noto Sans',sans-serif" font-size="13">Победитель пары / Суперфинал</text>
+      <text x="1152" y="949" text-anchor="end" fill="#64748b" font-family="'JetBrains Mono',monospace" font-size="12">Сезон ${svgEsc(ctx.S())}</text>
+    </svg>`;
+    const buffer = await renderSvgToPngBuffer(svg, 2400);
+    return { buffer, svg };
+  }
+
   async function renderStandingsPosterPng(comp: string, title: string, subtitle: string): Promise<{ buffer: Buffer; svg: string }> {
     const db = ctx.getDb();
     const meta = COMP_META[comp] || COMP_META.rpl;
@@ -1294,6 +1872,69 @@ export function createChannelsController(ctx: ChannelsServerContext) {
       }
     }
     if (siteUrl) lines.push("", `🌐 Полная таблица: ${ctx.esc(siteUrl)}/#/table`);
+    return lines.join("\n").trim();
+  }
+
+  function buildCupPlayoffHtmlText(title: string, rLabel?: string, focusStage = ""): string {
+    const db = ctx.getDb();
+    const meta = COMP_META.cup || COMP_META.rpl;
+    const siteUrl = String(db?.settings?.siteUrl || "").trim().replace(/\/+$/, "");
+    const lines: string[] = [`🏆 <b>${ctx.esc(meta.title)} · ${ctx.esc(title)}</b>`];
+    if (rLabel) lines.push(`<i>${ctx.esc(rLabel)}</i>`);
+    lines.push("");
+
+    const cupFx = ctx.seasonFx().filter((f: any) => String(f?.comp || "").toLowerCase() === "cup");
+    const pushSingleStage = (header: string, fixtures: any[]) => {
+      if (!fixtures.length) return;
+      lines.push(`<b>${ctx.esc(header)}:</b>`);
+      for (const f of fixtures) {
+        const home = ctx.tn(f.home);
+        const away = ctx.tn(f.away);
+        if (f.status === "done") {
+          const pen = f.pen ? ` (${formatPenShort(f, f.home)})` : "";
+          const win = cupFixtureWinnerId(f);
+          const winNote = win ? ` → <b>${ctx.esc(ctx.tn(win))}</b>` : "";
+          lines.push(`• ${ctx.esc(home)} <b>${Number(f.hg ?? 0)}:${Number(f.ag ?? 0)}</b> ${ctx.esc(away)}${ctx.esc(pen)}${winNote}`);
+        } else {
+          lines.push(`• ${ctx.esc(home)} — ${ctx.esc(away)} <i>(ожидается)</i>`);
+        }
+      }
+      lines.push("");
+    };
+
+    const pushTwoLegStage = (header: string, stage: string, tieIds: string[]) => {
+      const stageFx = cupFx.filter((f: any) => f.cupStage === stage);
+      if (!stageFx.length) return;
+      const slots = pairTwoLegStage(stageFx, tieIds, "Команда", "Команда");
+      lines.push(`<b>${ctx.esc(header)}:</b>`);
+      for (const sl of slots) {
+        if (sl.status === "done") {
+          const winNote = sl.winnerId ? ` → <b>${ctx.esc(ctx.tn(sl.winnerId))}</b>` : "";
+          lines.push(`• ${ctx.esc(sl.teamAName)} <b>${sl.scoreA}:${sl.scoreB}</b> ${ctx.esc(sl.teamBName)} <i>(${ctx.esc(sl.note)})</i>${winNote}`);
+        } else if (sl.status === "partial") {
+          lines.push(`• ${ctx.esc(sl.teamAName)} <b>${sl.scoreA}:${sl.scoreB}</b> ${ctx.esc(sl.teamBName)} <i>(${ctx.esc(sl.note)})</i>`);
+        } else {
+          lines.push(`• ${ctx.esc(sl.teamAName)} — ${ctx.esc(sl.teamBName)} <i>(${ctx.esc(sl.note)})</i>`);
+        }
+      }
+      lines.push("");
+    };
+
+    if (focusStage === "regions_qual" && rLabel) {
+      pushSingleStage(rLabel, cupFx.filter((f: any) => ctx.roundLabel(f) === rLabel));
+    } else {
+      pushTwoLegStage("Путь РПЛ · 1/8 финала", "rpl_playoff_r16", ["r16_1", "r16_2", "r16_3", "r16_4"]);
+      pushTwoLegStage("Путь РПЛ · 1/4 финала", "rpl_playoff_qf", ["qf_1", "qf_2"]);
+      pushTwoLegStage("Финал Пути РПЛ", "rpl_playoff_sf", ["sf_1"]);
+      pushSingleStage("Путь регионов · 1/8 (Этап 1)", cupFx.filter((f: any) => f.cupStage === "regions_r16"));
+      pushSingleStage("Путь регионов · 1/8 (Этап 2)", cupFx.filter((f: any) => f.cupStage === "regions_r16_p2"));
+      pushSingleStage("Путь регионов · 1/4 финала", cupFx.filter((f: any) => f.cupStage === "regions_qf"));
+      pushSingleStage("Путь регионов · 1/2 финала", cupFx.filter((f: any) => f.cupStage === "regions_sf"));
+      pushSingleStage("Финал Пути регионов", cupFx.filter((f: any) => f.cupStage === "regions_final"));
+      pushSingleStage("Суперфинал", cupFx.filter((f: any) => f.cupStage === "superfinal" || f.cupPath === "superfinal"));
+    }
+
+    if (siteUrl) lines.push(`🌐 Полная сетка: ${ctx.esc(siteUrl)}/#/cup`);
     return lines.join("\n").trim();
   }
 
@@ -1645,8 +2286,34 @@ export function createChannelsController(ctx: ChannelsServerContext) {
 
     if (params.kind === "standings") {
       const targetComp = (comp === "national" || comp === "national_u21") ? "rpl" : comp;
-      const title = targetComp === "cup" ? "ТАБЛИЦЫ ПУТИ РПЛ · КУБОК РОССИИ" : `ТУРНИРНАЯ ТАБЛИЦА · ${COMP_META[targetComp]?.short || targetComp}`;
       const sub = `Сезон ${ctx.S()}`;
+      const requestedRound = String(params.round || "").trim();
+      const useCupBracket =
+        targetComp === "cup" &&
+        (requestedRound
+          ? isCupPlayoffRoundLabel(requestedRound)
+          : hasCupPlayoffActive(ctx.seasonFx()));
+
+      if (useCupBracket) {
+        const roundFx = requestedRound
+          ? ctx.seasonFx().filter((f: any) => f.comp === "cup" && ctx.roundLabel(f) === requestedRound)
+          : [];
+        const focusStage = detectCupFocusStage(requestedRound, roundFx);
+        const title =
+          focusStage === "regions_qual"
+            ? `ОТБОРОЧНЫЙ РАУНД · КУБОК РОССИИ`
+            : "СЕТКА ПЛЕЙ-ОФФ · КУБОК РОССИИ";
+        const bracketSub = requestedRound ? `${requestedRound} · ${sub}` : sub;
+        const { buffer, svg } = await renderCupPlayoffBracketPng(title, bracketSub, focusStage, requestedRound);
+        const htmlText = buildCupPlayoffHtmlText(
+          focusStage === "regions_qual" ? "Результаты отборочного раунда" : "Сетка плей-офф",
+          requestedRound,
+          focusStage
+        );
+        return { title, subtitle: bracketSub, text: htmlText, caption: htmlText, photoBuffer: buffer, svg, ruleKey: "standingsAfterTour", comp: targetComp };
+      }
+
+      const title = targetComp === "cup" ? "ТАБЛИЦЫ ПУТИ РПЛ · КУБОК РОССИИ" : `ТУРНИРНАЯ ТАБЛИЦА · ${COMP_META[targetComp]?.short || targetComp}`;
       const { buffer, svg } = await renderStandingsPosterPng(targetComp, title, sub);
       const htmlText = buildStandingsHtmlText(targetComp, "Турнирная таблица после тура");
       return { title, subtitle: sub, text: htmlText, caption: htmlText, photoBuffer: buffer, svg, ruleKey: "standingsAfterTour", comp: targetComp };
@@ -1952,9 +2619,28 @@ export function createChannelsController(ctx: ChannelsServerContext) {
             preview: `Турнирная таблица · ${COMP_META[comp]?.short || comp} · ${rLabel}`,
           });
         } else {
-          const stTitle = comp === "cup" ? "ТАБЛИЦЫ ПОСЛЕ ТУРА · КУБОК РОССИИ" : `ТУРНИРНАЯ ТАБЛИЦА · ПОСЛЕ ${rLabel.toUpperCase()}`;
-          const { buffer } = await renderStandingsPosterPng(comp, stTitle, `Сезон ${season}`);
-          const stHtml = buildStandingsHtmlText(comp, `Турнирная таблица после завершения (${rLabel})`);
+          const isCupPlayoff = comp === "cup" && (isCupPlayoffRoundLabel(rLabel) || doneFx.some((f: any) => ["rpl_playoff", "regions_playoff", "regions_qual", "superfinal"].includes(String(f?.cupPath || ""))));
+          let buffer: Buffer;
+          let stHtml: string;
+          let caption: string;
+          if (isCupPlayoff) {
+            const focusStage = detectCupFocusStage(rLabel, doneFx);
+            const brTitle = focusStage === "regions_qual" ? "ОТБОРОЧНЫЙ РАУНД · КУБОК РОССИИ" : "СЕТКА ПЛЕЙ-ОФФ · КУБОК РОССИИ";
+            const rendered = await renderCupPlayoffBracketPng(brTitle, `${rLabel} · Сезон ${season}`, focusStage, rLabel);
+            buffer = rendered.buffer;
+            stHtml = buildCupPlayoffHtmlText(
+              focusStage === "regions_qual" ? "Результаты отборочного раунда" : "Сетка плей-офф после раунда",
+              rLabel,
+              focusStage
+            );
+            caption = `🏆 <b>${focusStage === "regions_qual" ? "Отборочный раунд" : "Сетка плей-офф"} · ${ctx.esc(COMP_META[comp]?.short || comp)}</b> (${ctx.esc(rLabel)})`;
+          } else {
+            const stTitle = comp === "cup" ? "ТАБЛИЦЫ ПОСЛЕ ТУРА · КУБОК РОССИИ" : `ТУРНИРНАЯ ТАБЛИЦА · ПОСЛЕ ${rLabel.toUpperCase()}`;
+            const rendered = await renderStandingsPosterPng(comp, stTitle, `Сезон ${season}`);
+            buffer = rendered.buffer;
+            stHtml = buildStandingsHtmlText(comp, `Турнирная таблица после завершения (${rLabel})`);
+            caption = `📊 <b>Турнирная таблица · ${ctx.esc(COMP_META[comp]?.short || comp)}</b> (${ctx.esc(rLabel)})`;
+          }
           let deliveredCount = 0;
           for (const cid of targets) {
             const dr = await deliverNowToChannel(cid, {
@@ -1962,7 +2648,7 @@ export function createChannelsController(ctx: ChannelsServerContext) {
               kind: "standings_post_tour",
               text: stHtml,
               photoBuffer: buffer,
-              caption: `📊 <b>Турнирная таблица · ${ctx.esc(COMP_META[comp]?.short || comp)}</b> (${ctx.esc(rLabel)})`,
+              caption,
             });
             if (dr.ok) deliveredCount++;
             else if (dr.error) errors.push(`${dr.channelName}: ${dr.error}`);
