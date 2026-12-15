@@ -142,21 +142,54 @@
   };
   window.__RPL_CLEAR_AND_RELOAD__ = clearAllCachesAndReload;
 
+  window.__RPL_LAST_BOOT_ERR__ = null;
+  function getAppVer() {
+    try {
+      var el = document.getElementById('app-ver-tag');
+      return (el && (el.getAttribute('title') || el.textContent || '')).trim() || 'unknown';
+    } catch (e) { return 'unknown'; }
+  }
+  function getRetryCount() {
+    try { return Number(sessionStorage.getItem('rpl_boot_retries') || '0') || 0; } catch (e) { return 0; }
+  }
+  function bumpRetryCount() {
+    try { sessionStorage.setItem('rpl_boot_retries', String(getRetryCount() + 1)); } catch (e) {}
+  }
+  function escHtml(s) {
+    return String(s || '').replace(/[<>&"]/g, function (ch) {
+      return ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '&' ? '&amp;' : '&quot;';
+    });
+  }
+
   function showBootRecovery(reasonText, opts) {
-    var isPreview = !!(opts && opts.preview);
-    if (!isPreview && (window.__RPL_BOOTED__ || fallbackShown)) return;
+    var o = opts || {};
+    var isPreview = !!o.preview;
+    var isForce = !!o.force;
+    if (!isPreview && !isForce && (window.__RPL_BOOTED__ || fallbackShown)) return;
     var app = document.getElementById('app');
     if (!app) return;
     if (!isPreview) fallbackShown = true;
-    var reason = reasonText ? String(reasonText).slice(0, 180) : '';
+
+    var lastErr = window.__RPL_LAST_BOOT_ERR__ || {};
+    var errCode = String(o.code || lastErr.code || 'TIMEOUT').slice(0, 32);
+    var reason = String(reasonText || lastErr.message || 'Превышено время ожидания ответа от сервера (9 сек.)').slice(0, 220);
+    var detail = String(o.detail || lastErr.detail || '').slice(0, 180);
+    var ver = String(o.version || getAppVer()).slice(0, 24);
+    var retries = isPreview ? 0 : getRetryCount();
+    var isOnline = (typeof navigator !== 'undefined' && navigator.onLine === false) ? 'Нет сети' : 'Онлайн';
+
     app.innerHTML =
       '<div class="panel" style="max-width:460px;margin:20px auto;text-align:center;padding:22px 16px">' +
         '<div style="font-size:28px;margin-bottom:8px">📡</div>' +
         '<h2 style="margin:0 0 8px;font-size:18px;color:var(--deep)">Не удаётся загрузить симулятор</h2>' +
-        '<p class="muted small" style="margin:0 0 14px;line-height:1.45">' +
-          'Загрузка заняла слишком много времени или соединение было прервано.' +
-          (reason ? '<br><span style="color:#991b1b">' + reason.replace(/[<>&]/g, '') + '</span>' : '') +
+        '<p class="muted small" style="margin:0 0 12px;line-height:1.45">' +
+          'Загрузка заняла слишком много времени или произошёл сбой соединения.' +
         '</p>' +
+        '<div style="text-align:left;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;font-size:12.5px;line-height:1.45;margin-bottom:12px;color:#7f1d1d">' +
+          '<div><b>Ошибка:</b> <span style="font-family:monospace;font-weight:700">' + escHtml(errCode) + '</span>' + (retries > 0 ? ' · попытка №' + (retries + 1) : '') + '</div>' +
+          '<div style="margin-top:3px;overflow-wrap:anywhere">' + escHtml(reason) + '</div>' +
+          (detail ? '<div style="margin-top:3px;font-size:11.5px;color:#991b1b;overflow-wrap:anywhere">' + escHtml(detail) + '</div>' : '') +
+        '</div>' +
         '<div style="text-align:left;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.45;margin-bottom:14px">' +
           '<b>Что помогает чаще всего:</b><br>' +
           '• Выключите <b>VPN</b> или смените регион / сервер VPN<br>' +
@@ -167,7 +200,10 @@
           '<button type="button" class="btn" id="boot_wd_retry" style="width:100%">🔄 Повторить загрузку</button>' +
           '<button type="button" class="btn alt" id="boot_wd_clear" style="width:100%">🧹 Сбросить кэш и войти заново</button>' +
         '</div>' +
-        (isPreview ? '<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"><button type="button" class="btn alt sm" id="boot_wd_exit_preview" style="width:100%">← Закрыть предпросмотр и вернуться на сайт</button></div>' : '') +
+        '<div class="muted" style="margin-top:12px;font-size:11.5px;line-height:1.4">' +
+          'Версия приложения: <b style="color:var(--deep)">' + escHtml(ver) + '</b> · Сеть: ' + escHtml(isOnline) +
+        '</div>' +
+        (isPreview ? '<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><button type="button" class="btn alt sm" id="boot_wd_exit_preview" style="width:100%">← Закрыть предпросмотр и вернуться на сайт</button></div>' : '') +
       '</div>';
     var bRetry = document.getElementById('boot_wd_retry');
     var bClear = document.getElementById('boot_wd_clear');
@@ -182,9 +218,13 @@
           return;
         } catch (e) {}
       }
+      bumpRetryCount();
       window.__RPL_HARD_RELOAD__();
     };
-    if (bClear) bClear.onclick = function () { clearAllCachesAndReload(); };
+    if (bClear) bClear.onclick = function () {
+      try { sessionStorage.removeItem('rpl_boot_retries'); } catch (e) {}
+      clearAllCachesAndReload();
+    };
     if (bExit) bExit.onclick = function () {
       try {
         var u = new URL(window.location.href);
@@ -206,11 +246,19 @@
   } catch (e) {}
 
   if (wantsPreview) {
-    showBootRecovery('Превышено время ожидания ответа от сервера.', { preview: true });
+    showBootRecovery('Превышено время ожидания ответа от сервера (9 сек.).', { code: 'TIMEOUT', preview: true });
   } else {
     window.__RPL_BOOT_WATCHDOG__ = setTimeout(function () {
       if (!window.__RPL_BOOTED__) {
-        showBootRecovery('Превышено время ожидания ответа от сервера.');
+        var off = (typeof navigator !== 'undefined' && navigator.onLine === false);
+        var last = window.__RPL_LAST_BOOT_ERR__;
+        if (last && last.code) {
+          showBootRecovery(last.message, { code: last.code, detail: last.detail });
+        } else if (off) {
+          showBootRecovery('Нет подключения к интернету на устройстве.', { code: 'OFFLINE' });
+        } else {
+          showBootRecovery('Сервер не ответил за 9 секунд (возможно, мешает VPN или слабая сеть).', { code: 'TIMEOUT' });
+        }
       }
     }, 9000);
   }
@@ -218,10 +266,45 @@
   window.addEventListener('error', function (ev) {
     if (window.__RPL_BOOTED__) return;
     var tgt = ev && ev.target;
-    if (tgt && tgt.tagName === 'SCRIPT' && tgt.src && tgt.src.indexOf('app_client') !== -1) {
-      showBootRecovery('Не загрузился основной скрипт приложения.');
+    if (tgt && tgt.tagName === 'SCRIPT' && tgt.src) {
+      var file = String(tgt.src).split('/').pop().split('?')[0] || 'script';
+      if (tgt.src.indexOf('app_client') !== -1) {
+        window.__RPL_LAST_BOOT_ERR__ = {
+          code: 'SCRIPT_LOAD',
+          message: 'Не загрузился основной файл приложения (' + file + ').',
+          detail: 'Проверьте интернет/VPN или сбросьте кэш Telegram.'
+        };
+        showBootRecovery(window.__RPL_LAST_BOOT_ERR__.message, window.__RPL_LAST_BOOT_ERR__);
+      } else if (tgt.src.indexOf('telegram-web-app') === -1 && tgt.src.indexOf('adsgram') === -1) {
+        window.__RPL_LAST_BOOT_ERR__ = {
+          code: 'MODULE_LOAD',
+          message: 'Не загрузился модуль интерфейса (' + file + ').',
+          detail: ''
+        };
+      }
+      return;
+    }
+    if (ev && ev.message) {
+      window.__RPL_LAST_BOOT_ERR__ = {
+        code: 'JS_ERROR',
+        message: 'Ошибка запуска: ' + String(ev.message).slice(0, 140),
+        detail: ev.filename ? (String(ev.filename).split('/').pop().split('?')[0] + (ev.lineno ? ':' + ev.lineno : '')) : ''
+      };
     }
   }, true);
+
+  window.addEventListener('unhandledrejection', function (ev) {
+    if (window.__RPL_BOOTED__) return;
+    var r = ev && ev.reason;
+    var msg = r ? String(r.message || r).slice(0, 160) : '';
+    if (msg && !window.__RPL_LAST_BOOT_ERR__) {
+      window.__RPL_LAST_BOOT_ERR__ = {
+        code: (r && r.code) ? String(r.code) : 'PROMISE_ERR',
+        message: msg,
+        detail: ''
+      };
+    }
+  });
 })();
 </script>
 

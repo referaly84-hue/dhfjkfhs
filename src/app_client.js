@@ -659,10 +659,18 @@ async function api(p, body) {
             await new Promise(res => setTimeout(res, waitMs));
             continue;
           }
-          throw new Error('Сервер API недоступен (ожидался JSON)');
+          const badCtErr = new Error('Сервер API недоступен (ожидался JSON' + (r.status ? ', HTTP ' + r.status : '') + ')');
+          badCtErr.code = r.status ? ('BAD_RESPONSE_' + r.status) : 'BAD_RESPONSE';
+          badCtErr.status = r.status;
+          throw badCtErr;
         }
         const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.error || 'Ошибка ' + r.status);
+        if (!r.ok) {
+          const httpErr = new Error(j.error || 'Ошибка сервера ' + r.status);
+          httpErr.code = 'HTTP_' + r.status;
+          httpErr.status = r.status;
+          throw httpErr;
+        }
         if (isGet) {
           if (p.startsWith('/admin/players?eligible=')) {
             NT_ELIGIBLE_CACHE.set(cacheKey, { at: Date.now(), data: j });
@@ -676,8 +684,13 @@ async function api(p, body) {
         if (timer) clearTimeout(timer);
         if (err && err.name === 'AbortError') {
           lastErr = new Error('Превышено время ожидания ответа от сервера');
+          lastErr.code = 'TIMEOUT';
         } else {
           lastErr = err;
+          if (lastErr && !lastErr.code) {
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) lastErr.code = 'OFFLINE';
+            else if (err && (err.name === 'TypeError' || /failed to fetch|networkerror|load failed/i.test(String(err.message || '')))) lastErr.code = 'NETWORK';
+          }
         }
         const isTransientNet = err && (err.name === 'TypeError' || err.name === 'AbortError' || /failed to fetch|networkerror|load failed|время ожидания/i.test(String(lastErr?.message || '')));
         if (isGet && isTransientNet && attempt < maxAttempts - 1) {
@@ -3173,6 +3186,7 @@ async function refreshCornerLocksState() {
 function safeLsGet(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } }
 function markBooted() {
   window.__RPL_BOOTED__ = true;
+  try { sessionStorage.removeItem('rpl_boot_retries'); } catch {}
   if (window.__RPL_BOOT_WATCHDOG__) {
     try { clearTimeout(window.__RPL_BOOT_WATCHDOG__); } catch {}
     window.__RPL_BOOT_WATCHDOG__ = null;
@@ -3195,12 +3209,33 @@ async function boot() {
   try {
     S.st = await api(getStateApiUrl());
   } catch (x) {
+    const errCode = x?.code || (typeof navigator !== 'undefined' && navigator.onLine === false ? 'OFFLINE' : 'API_ERROR');
+    const errMsg = x?.message || 'Сервер запускается или временно недоступен';
+    if (typeof window.__RPL_SHOW_BOOT_RECOVERY__ === 'function') {
+      window.__RPL_SHOW_BOOT_RECOVERY__(errMsg, {
+        code: errCode,
+        detail: x?.status ? ('HTTP статус: ' + x.status + ' · запрос /api/state') : 'Запрос состояния /api/state',
+        force: true,
+      });
+      const retryBtn = document.getElementById('boot_wd_retry');
+      if (retryBtn) retryBtn.onclick = () => {
+        try { sessionStorage.setItem('rpl_boot_retries', String((Number(sessionStorage.getItem('rpl_boot_retries') || '0') || 0) + 1)); } catch {}
+        $('#app').innerHTML = '<div class="empty">Повторное подключение…</div>';
+        boot();
+      };
+      markBooted();
+      return;
+    }
     markBooted();
+    const ver = (document.getElementById('app-ver-tag')?.textContent || '').trim() || 'v1.0.1';
     $('#app').innerHTML = `
       <div class="panel" style="max-width:460px;margin:20px auto;text-align:center;padding:22px 16px">
         <div style="font-size:28px;margin-bottom:8px">📡</div>
         <h2 style="margin:0 0 8px;font-size:18px;color:var(--deep)">Нет связи с сервером</h2>
-        <div class="muted small" style="margin-bottom:14px">${e(x?.message || 'Сервер запускается или временно недоступен')}</div>
+        <div style="text-align:left;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;font-size:12.5px;line-height:1.45;margin-bottom:12px;color:#7f1d1d">
+          <div><b>Ошибка:</b> <span style="font-family:monospace;font-weight:700">${e(errCode)}</span></div>
+          <div style="margin-top:3px;overflow-wrap:anywhere">${e(errMsg)}</div>
+        </div>
         <div style="text-align:left;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.45;margin-bottom:14px">
           <b>Что попробовать:</b><br>
           • Выключите <b>VPN</b> или смените регион<br>
@@ -3211,6 +3246,7 @@ async function boot() {
           <button type="button" class="btn" id="boot_retry_btn" style="width:100%">🔄 Повторить подключение</button>
           <button type="button" class="btn alt" id="boot_clear_btn" style="width:100%">🧹 Сбросить кэш и войти заново</button>
         </div>
+        <div class="muted" style="margin-top:12px;font-size:11.5px">Версия приложения: <b style="color:var(--deep)">${e(ver)}</b></div>
       </div>`;
     const retryBtn = document.getElementById('boot_retry_btn');
     if (retryBtn) retryBtn.onclick = () => {
