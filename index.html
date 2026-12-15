@@ -172,7 +172,7 @@
 
     var lastErr = window.__RPL_LAST_BOOT_ERR__ || {};
     var errCode = String(o.code || lastErr.code || 'TIMEOUT').slice(0, 32);
-    var reason = String(reasonText || lastErr.message || 'Превышено время ожидания ответа от сервера (9 сек.)').slice(0, 220);
+    var reason = String(reasonText || lastErr.message || 'Превышено время ожидания ответа от сервера (30 сек.)').slice(0, 220);
     var detail = String(o.detail || lastErr.detail || '').slice(0, 180);
     var ver = String(o.version || getAppVer()).slice(0, 24);
     var retries = isPreview ? 0 : getRetryCount();
@@ -246,7 +246,7 @@
   } catch (e) {}
 
   if (wantsPreview) {
-    showBootRecovery('Превышено время ожидания ответа от сервера (9 сек.).', { code: 'TIMEOUT', preview: true });
+    showBootRecovery('Превышено время ожидания ответа от сервера (30 сек.).', { code: 'TIMEOUT', preview: true });
   } else {
     window.__RPL_BOOT_WATCHDOG__ = setTimeout(function () {
       if (!window.__RPL_BOOTED__) {
@@ -257,10 +257,10 @@
         } else if (off) {
           showBootRecovery('Нет подключения к интернету на устройстве.', { code: 'OFFLINE' });
         } else {
-          showBootRecovery('Сервер не ответил за 9 секунд (возможно, мешает VPN или слабая сеть).', { code: 'TIMEOUT' });
+          showBootRecovery('Сервер не ответил за 30 секунд (возможно, мешает VPN или слабая сеть).', { code: 'TIMEOUT' });
         }
       }
-    }, 9000);
+    }, 30000);
   }
 
   window.addEventListener('error', function (ev) {

@@ -630,10 +630,11 @@ async function api(p, body) {
   }
 
   const isLongPost = !isGet && /\/admin\/(run|ask|generate|import|squad|season)|\/draw|\/match\/.*(sim|gen|run)|\/matchtv|\/camps/i.test(p);
-  const reqTimeoutMs = isGet ? 10000 : (isLongPost ? 120000 : 20000);
+  const isStateGet = isGet && p.startsWith('/state');
+  const reqTimeoutMs = isStateGet ? 30000 : (isGet ? 10000 : (isLongPost ? 120000 : 20000));
 
   const runReq = async () => {
-    const maxAttempts = isGet ? 3 : 1;
+    const maxAttempts = isStateGet ? 1 : (isGet ? 3 : 1);
     let lastErr = null;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const url = '/api' + p + (isGet ? (p.includes('?') ? '&' : '?') + '_=' + Date.now() : '');
