@@ -11506,6 +11506,7 @@ async function pgClub(app) {
     <button data-t="camps" class="${CT === 'camps' ? 'on' : ''}" style="${(c.campsSummary?.pendingInvitesCount || 0) > 0 && CT !== 'camps' ? 'background:#fef3c7;color:#92400e;font-weight:700;border-color:#f59e0b' : ''}">🏕 Сборы и турниры ${(c.campsSummary?.pendingInvitesCount || 0) ? `(${c.campsSummary.pendingInvitesCount})` : (c.campsSummary?.campsCount ? `(${c.campsSummary.campsCount})` : '')}</button>
     <button data-t="sponsors" class="${CT === 'sponsors' ? 'on' : ''}">💰 Спонсоры</button>
     <button data-t="finances" class="${CT === 'finances' ? 'on' : ''}">🏦 VLF Банк</button>
+    <button data-t="board_goals" class="${CT === 'board_goals' ? 'on' : ''}" style="${!c.boardGoals?.record?.settled && ((c.boardGoals?.summary?.completedCount || 0) + (c.boardGoals?.summary?.onTrackCount || 0)) === 0 && (c.boardGoals?.summary?.leaguePlayed || 0) > 0 && CT !== 'board_goals' ? 'background:#fee2e2;color:#991b1b;font-weight:700;border-color:#fca5a5' : ''}">💼 Цели совета${c.boardGoals?.summary ? ` (${c.boardGoals.summary.completedCount}/${c.boardGoals.summary.totalGoals})` : ''}</button>
     <button data-t="fines" class="${CT === 'fines' ? 'on' : ''}">⚖️ КДК и Фэйр-плэй${(c.finesSummary?.finesCount || 0) > 0 ? ` (${c.finesSummary.finesCount})` : ''}</button>
     <button data-t="community" class="${CT === 'community' ? 'on' : ''}">🤝 Общество${(c.fanRating?.stats?.totalActions || 0) > 0 ? ` (${c.fanRating.stats.totalActions})` : ''}</button>
   </div>
@@ -14840,7 +14841,7 @@ async function pgClub(app) {
       <div class="panel">
         <div class="row sp" style="margin-bottom:12px;align-items:center">
           <h3 style="margin:0;font-size:17px">Входящие предложения зарубежных клубов (${offers.length})</h3>
-          <span class="muted small">Решение принимает владелец клуба</span>
+          <span class="muted small">Решение принимает генеральный директор клуба</span>
         </div>
 
         ${offers.length ? `
@@ -15098,6 +15099,13 @@ async function pgClub(app) {
       CT = tab;
       pgClub(app);
     });
+    return;
+  }
+
+  if (CT === 'board_goals') {
+    const bgExt = await ensureBoardGoals();
+    if (rSeq !== ROUTE_SEQ || clubSeq !== CLUB_RENDER_SEQ || !cb.isConnected) return;
+    await bgExt.renderClubBoardGoalsTab(cb, c, () => pgClub(app), { api, e, toast, teamLogo });
     return;
   }
 
@@ -18534,6 +18542,7 @@ async function pgAdmin(app) {
     ['commentators', '🎙️ Комментаторы'],
     ['transfers', `Трансферы${ov.transfers.length ? ' (' + ov.transfers.length + ')' : ''}`],
     ['budget', 'Бюджет'],
+    ['board_goals', '💼 Цели совета'],
     ['fines', '⚖️ КДК и Фэйр-плэй'],
     ['platform_stats', '📈 Статистика'],
     ['participants', '👥 Участники'],
@@ -25838,6 +25847,11 @@ ${(r.matchFormatInfo || r.subRules || r.varInfo || r.tieBreakerInfo) ? `<div cla
     if (AT !== 'fines' || !isAlive()) return;
     await fnExt.renderAdminFinesTab(ab, ov, re);
   }
+  else if (AT === 'board_goals') {
+    const bgExt = await ensureBoardGoals();
+    if (AT !== 'board_goals' || !isAlive()) return;
+    await bgExt.renderAdminBoardGoalsTab(ab, re, { api, e, toast, teamLogo });
+  }
   else if (AT === 'ai') {
     ab.innerHTML = '<div class="panel">Загрузка данных ИИ и ключей…</div>';
     const fmtNum = n => Number(n || 0).toLocaleString('ru-RU');
@@ -30269,6 +30283,18 @@ function ensureAnalytics() {
     const check = () => {
       if (window.__RPL_ANALYTICS__) return resolve(window.__RPL_ANALYTICS__);
       if (Date.now() - started > 10000) return reject(new Error('Модуль статистики и итогов года не загрузился'));
+      setTimeout(check, 20);
+    };
+    check();
+  });
+}
+function ensureBoardGoals() {
+  if (window.__RPL_BOARD_GOALS__) return Promise.resolve(window.__RPL_BOARD_GOALS__);
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    const check = () => {
+      if (window.__RPL_BOARD_GOALS__) return resolve(window.__RPL_BOARD_GOALS__);
+      if (Date.now() - started > 10000) return reject(new Error('Модуль целей Совета директоров не загрузился'));
       setTimeout(check, 20);
     };
     check();

@@ -227,6 +227,11 @@ import {
   registerAnalyticsWrappedRoutes,
   type AnalyticsWrappedContext,
 } from "./server_analytics_wrapped.ts";
+import {
+  getClubBoardGoalsSummary,
+  registerBoardGoalsRoutes,
+  type BoardGoalsContext,
+} from "./server_board_goals.ts";
 
 // src/logos.ts
 var OFFICIAL_SERVER_LOGOS = {
@@ -36060,6 +36065,7 @@ app.get("/api/club", needClub, async (req, res) => {
     stadiumMatchday: getClubMatchdayHub(getStadiumActCtx(), req.tid),
     fanRating: getClubFanRatingSummary(getStadiumActCtx(), req.tid),
     bank: buildClubBankSummary(getClubBankCtx(), req.tid),
+    boardGoals: getClubBoardGoalsSummary(getBoardGoalsCtx(), req.tid),
     playerTalkCooldown,
     transferWindowId: registrationWindow.windowId,
     transferWindow: registrationWindow
@@ -49176,6 +49182,34 @@ function getAnalyticsWrappedCtx(): AnalyticsWrappedContext {
   };
 }
 registerAnalyticsWrappedRoutes(app, getAnalyticsWrappedCtx());
+function getBoardGoalsCtx(): BoardGoalsContext {
+  return {
+    getDb: () => db,
+    save,
+    S,
+    team,
+    tn,
+    teamLogo,
+    compName: (id: string) => db.comps?.find((c: any) => c.id === id)?.name || id,
+    table,
+    seasonFx,
+    needClub,
+    admin,
+    fail,
+    uid,
+    getFinesSummary: (tid: string) => getClubFinesSummary(getFinesCtx(), tid),
+    getInitialBudgetForTeam: (t: any) => {
+      if (!t) return 500_000;
+      if (INITIAL_RPL_BUDGETS[t.name] !== undefined) return Number(INITIAL_RPL_BUDGETS[t.name]);
+      if (t.comp === "fnl") return 1_000_000;
+      return 500_000;
+    },
+    tg: (text: string) => {
+      try { tg(text); } catch {}
+    },
+  };
+}
+registerBoardGoalsRoutes(app, getBoardGoalsCtx());
 function getChannelsCtx(): ChannelsServerContext {
   return {
     getDb: () => db,
