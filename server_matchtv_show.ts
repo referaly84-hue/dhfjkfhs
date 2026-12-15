@@ -1382,7 +1382,7 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
     const compactQa = (qaArr: any): string[] =>
       Array.isArray(qaArr)
         ? qaArr
-            .slice(0, 3)
+            .slice(0, 4)
             .map((item: any) => {
               const q = String(item?.q || item?.question || "").replace(/\s+/g, " ").trim();
               const a = String(item?.a || item?.answer || "").replace(/\s+/g, " ").trim();
