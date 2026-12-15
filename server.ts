@@ -49198,6 +49198,8 @@ function getBoardGoalsCtx(): BoardGoalsContext {
     fail,
     uid,
     getFinesSummary: (tid: string) => getClubFinesSummary(getFinesCtx(), tid),
+    getFanRatingSummary: (tid: string) => getClubFanRatingSummary(getStadiumActCtx(), tid),
+    getAwaySummary: (tid: string) => getClubAwayFixturesSummary(getLogisticsCtx(), tid),
     getInitialBudgetForTeam: (t: any) => {
       if (!t) return 500_000;
       if (INITIAL_RPL_BUDGETS[t.name] !== undefined) return Number(INITIAL_RPL_BUDGETS[t.name]);
