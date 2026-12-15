@@ -3180,6 +3180,13 @@ function markBooted() {
 }
 
 async function boot() {
+  if (/[?&]preview_recovery=1\b/.test(location.search || '')) {
+    markBooted();
+    if (typeof window.__RPL_SHOW_BOOT_RECOVERY__ === 'function') {
+      window.__RPL_SHOW_BOOT_RECOVERY__('Превышено время ожидания ответа от сервера.', { preview: true });
+    }
+    return;
+  }
   S.tok = safeLsGet('tok');
   S.code = safeLsGet('rpl_auth_code');
   if (S.tok && !CLUB_TID) {
@@ -4011,7 +4018,7 @@ function route() {
   }
   const [, rawPage, rawA, rawB, rawC] = (location.hash || '#/').split('?')[0].split('/');
   const hashQuery = new URLSearchParams((location.hash || '').split('?')[1] || '');
-  const R = { '': pgHome, undefined: pgHome, table: pgTable, fixtures: pgFixtures, tournaments: async (app, a) => (await ensureCamps()).renderPublicTournamentsPage(app, a, { api, act, e, fmtD, teamLogo, teamName, toast, getTeams: () => S.st?.teams || [], isAdmin: () => S.me?.role === 'admin' }), match: pgMatch, draw: pgDraw, leaders: (app, a, b) => pgLeaders(app, a, b), transfers: pgTransfers, 'fair-play': (app) => pgLeaders(app, 'fairplay'), predictions: async (app) => (await ensureExt()).renderPredictionsPage(app), wrapped: async (app) => (await ensureAnalytics()).renderWrappedPage(app, { api, e, fmtD, toast, teamLogo, isAdmin: () => S.me?.role === 'admin' }, rawA === 'team' && rawB ? { teamId: decodeURIComponent(rawB), period: hashQuery.get('period') || undefined, year: hashQuery.get('year') || undefined } : rawA === 'tg' && rawB ? { tgId: decodeURIComponent(rawB), period: hashQuery.get('period') || undefined, year: hashQuery.get('year') || undefined } : rawA === 'period' && rawB ? { period: decodeURIComponent(rawB), year: rawC ? decodeURIComponent(rawC) : undefined, teamId: hashQuery.get('team') || undefined } : undefined), tv: async (app) => (await ensureMatchTv()).renderMatchTvPage(app), national: pgNational, stadiums: async (app, a) => (await ensureStadiums()).renderStadiumsPage(app, a), 'peoples-rating': (app) => pgLeaders(app, 'peoples'), weather: (app, a, b) => { if (S.me?.role !== 'admin') { location.hash = '#/'; return pgHome(app); } return pgWeather(app, a, b); }, regulations: pgHome, club: pgClub, admin: pgAdmin, login: pgLogin, team: pgTeamStats };
+  const R = { '': pgHome, undefined: pgHome, 'preview-recovery': () => { if (typeof window.__RPL_SHOW_BOOT_RECOVERY__ === 'function') window.__RPL_SHOW_BOOT_RECOVERY__('Превышено время ожидания ответа от сервера.', { preview: true }); }, table: pgTable, fixtures: pgFixtures, tournaments: async (app, a) => (await ensureCamps()).renderPublicTournamentsPage(app, a, { api, act, e, fmtD, teamLogo, teamName, toast, getTeams: () => S.st?.teams || [], isAdmin: () => S.me?.role === 'admin' }), match: pgMatch, draw: pgDraw, leaders: (app, a, b) => pgLeaders(app, a, b), transfers: pgTransfers, 'fair-play': (app) => pgLeaders(app, 'fairplay'), predictions: async (app) => (await ensureExt()).renderPredictionsPage(app), wrapped: async (app) => (await ensureAnalytics()).renderWrappedPage(app, { api, e, fmtD, toast, teamLogo, isAdmin: () => S.me?.role === 'admin' }, rawA === 'team' && rawB ? { teamId: decodeURIComponent(rawB), period: hashQuery.get('period') || undefined, year: hashQuery.get('year') || undefined } : rawA === 'tg' && rawB ? { tgId: decodeURIComponent(rawB), period: hashQuery.get('period') || undefined, year: hashQuery.get('year') || undefined } : rawA === 'period' && rawB ? { period: decodeURIComponent(rawB), year: rawC ? decodeURIComponent(rawC) : undefined, teamId: hashQuery.get('team') || undefined } : undefined), tv: async (app) => (await ensureMatchTv()).renderMatchTvPage(app), national: pgNational, stadiums: async (app, a) => (await ensureStadiums()).renderStadiumsPage(app, a), 'peoples-rating': (app) => pgLeaders(app, 'peoples'), weather: (app, a, b) => { if (S.me?.role !== 'admin') { location.hash = '#/'; return pgHome(app); } return pgWeather(app, a, b); }, regulations: pgHome, club: pgClub, admin: pgAdmin, login: pgLogin, team: pgTeamStats };
   Promise.resolve((R[rawPage] || pgHome)(app, a, b)).catch(x => {
     if (rSeq === ROUTE_SEQ && app && app.isConnected) {
       app.innerHTML = `<div class="panel warn">${e(x.message)}</div>`;

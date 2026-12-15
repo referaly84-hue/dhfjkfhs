@@ -790,6 +790,7 @@ async function renderAdminPlatformStatsTab(host: HTMLElement, helpers: Analytics
             <div class="aw-head-sub">Живые игроки · Telegram-бот · Рассылки · Управление выпуском итогов · Сезон ${e(data.season || "")}</div>
           </div>
           <div class="row" style="gap:8px">
+            <a class="btn alt sm" href="#/preview-recovery" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.28);text-decoration:none">Экран сбоя входа</a>
             <button type="button" class="btn alt sm" id="aw_refresh_btn" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.28)">Обновить</button>
           </div>
         </div>
