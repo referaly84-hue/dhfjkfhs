@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Вирт РПЛ и Кубок России — Симулятор с Жеребьевкой</title>
+<meta name="description" content="Интерактивный симулятор футбола с жеребьевкой, спонсорами Adsgram, прогнозами на тур, профилями владельцев и сборной России." />
+<meta property="og:title" content="Вирт РПЛ и Кубок России — Симулятор с Жеребьевкой" />
+<meta property="og:description" content="Интерактивный симулятор футбола с жеребьевкой, спонсорами Adsgram, прогнозами на тур, профилями владельцев и сборной России." />
+<meta property="og:type" content="website" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d2f21'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23f0c419' stroke-width='2.5'/%3E%3Ctext x='16' y='20.5' text-anchor='middle' font-family='sans-serif' font-weight='800' font-size='10' fill='%23ffffff'%3ERPL%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://api.adsgram.ai" crossorigin>
+<link rel="preconnect" href="https://sad.adsgram.ai" crossorigin>
+<link rel="preconnect" href="https://images.adsgram.ai" crossorigin>
+<script>
+  window.__RPL_BOOTED__ = false;
+  window.__RPL_TG_READY__ = false;
+  window.__initTelegramWebApp__ = function () {
+    try {
+      if (window.Telegram && window.Telegram.WebApp && !window.__RPL_TG_READY__) {
+        window.__RPL_TG_READY__ = true;
+        window.Telegram.WebApp.ready();
+        window.Telegram.WebApp.expand();
+        if (window.Telegram.WebApp.enableClosingConfirmation) {
+          window.Telegram.WebApp.enableClosingConfirmation();
+        }
+      }
+    } catch (e) {}
+  };
+</script>
+<script src="https://telegram.org/js/telegram-web-app.js" async onload="window.__initTelegramWebApp__()"></script>
+<script>
+  window.__ADSGRAM_SDK_STATE__ = 'loading';
+  window.__ADSGRAM_SDK_SRC__ = 'head';
+  window.__loadAdsgramFallback = function () {
+    if (window.__ADSGRAM_FALLBACK_STARTED__ || (window.Adsgram && typeof window.Adsgram.init === 'function')) return;
+    window.__ADSGRAM_FALLBACK_STARTED__ = true;
+    try {
+      var s = document.createElement('script');
+      s.src = '/api/ads/sdk.js';
+      s.async = true;
+      s.onload = function () {
+        if (window.Adsgram && typeof window.Adsgram.init === 'function') {
+          window.__ADSGRAM_SDK_STATE__ = 'loaded';
+          window.__ADSGRAM_SDK_SRC__ = 'proxy';
+        }
+      };
+      s.onerror = function () {
+        if (!window.Adsgram || typeof window.Adsgram.init !== 'function') {
+          window.__ADSGRAM_SDK_STATE__ = 'error_all';
+        }
+      };
+      document.head.appendChild(s);
+    } catch (e) {}
+  };
+  setTimeout(function () {
+    if (!window.Adsgram || typeof window.Adsgram.init !== 'function') {
+      window.__loadAdsgramFallback();
+    }
+  }, 1200);
+</script>
+<script src="https://sad.adsgram.ai/js/sad.min.js" async onload="window.__ADSGRAM_SDK_STATE__='loaded';window.__ADSGRAM_SDK_SRC__='cdn';" onerror="window.__ADSGRAM_SDK_STATE__='error';window.__loadAdsgramFallback();"></script>
+<script>
+  window.addEventListener('DOMContentLoaded', function () {
+    window.__initTelegramWebApp__();
+  });
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;700;800;900&display=swap" rel="stylesheet"></noscript>
+<link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+<header class="top"><div class="bar">
+  <a class="brand" href="#/">
+    <img src="/assets/aistudio/russia_russian-premier-league.football-logos.cc_ba27e9c3.svg" alt="РПЛ" class="brand-icon" decoding="async" style="width:24px;height:24px;object-fit:contain" onerror="this.onerror=null;this.src='data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2713%27 fill=%27%231b5c3f%27 stroke=%27%23f0c419%27 stroke-width=%272.5%27/%3E%3Ctext x=%2716%27 y=%2720%27 text-anchor=%27middle%27 font-family=%27sans-serif%27 font-weight=%27800%27 font-size=%279%27 fill=%27%23fff%27%3E%D0%A0%D0%9F%D0%9B%3C/text%3E%3C/svg%3E'"/>
+    <span>Вирт РПЛ</span>
+  </a>
+  <nav id="nav" aria-label="Основное меню"></nav>
+  <div class="who" id="who"></div>
+</div></header>
+<main id="app"><div class="empty">Загрузка симулятора…</div></main>
+<script>
+(function () {
+  var resetting = false;
+  var fallbackShown = false;
+
+  async function clearAllCachesAndReload() {
+    if (resetting) return;
+    resetting = true;
+    var verEl = document.getElementById('app-ver-tag');
+    if (verEl) {
+      try { verEl.textContent = 'Сброс кэша…'; verEl.style.opacity = '0.75'; } catch (e) {}
+    }
+    try { localStorage.clear(); } catch (e) {}
+    try { sessionStorage.clear(); } catch (e) {}
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        var regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all((regs || []).map(function (r) { return r.unregister().catch(function () {}); }));
+      }
+    } catch (e) {}
+    try {
+      if (window.caches && caches.keys) {
+        var keys = await caches.keys();
+        await Promise.all((keys || []).map(function (k) { return caches.delete(k).catch(function () {}); }));
+      }
+    } catch (e) {}
+    try {
+      if (window.indexedDB && typeof indexedDB.databases === 'function') {
+        var dbs = await indexedDB.databases();
+        await Promise.all((dbs || []).map(function (d) {
+          return new Promise(function (resolve) {
+            if (!d || !d.name) return resolve();
+            try {
+              var req = indexedDB.deleteDatabase(d.name);
+              req.onsuccess = req.onerror = req.onblocked = function () { resolve(); };
+              setTimeout(resolve, 400);
+            } catch (e) { resolve(); }
+          });
+        }));
+      }
+    } catch (e) {}
+    try {
+      if (typeof window.toast === 'function') {
+        window.toast('Локальное хранилище и кэш очищены. Перезагрузка…');
+      }
+    } catch (e) {}
+    setTimeout(function () {
+      window.__RPL_HARD_RELOAD__();
+    }, 180);
+  }
+
+  window.__RPL_HARD_RELOAD__ = function () {
+    try {
+      var url = new URL(window.location.href);
+      url.searchParams.set('_cb', String(Date.now()));
+      window.location.replace(url.toString());
+    } catch (e) {
+      try { window.location.reload(); } catch (e2) {}
+    }
+  };
+  window.__RPL_CLEAR_AND_RELOAD__ = clearAllCachesAndReload;
+
+  function showBootRecovery(reasonText) {
+    if (window.__RPL_BOOTED__ || fallbackShown) return;
+    var app = document.getElementById('app');
+    if (!app) return;
+    fallbackShown = true;
+    var reason = reasonText ? String(reasonText).slice(0, 180) : '';
+    app.innerHTML =
+      '<div class="panel" style="max-width:460px;margin:20px auto;text-align:center;padding:22px 16px">' +
+        '<div style="font-size:28px;margin-bottom:8px">📡</div>' +
+        '<h2 style="margin:0 0 8px;font-size:18px;color:var(--deep)">Не удаётся загрузить симулятор</h2>' +
+        '<p class="muted small" style="margin:0 0 14px;line-height:1.45">' +
+          'Загрузка заняла слишком много времени или соединение было прервано.' +
+          (reason ? '<br><span style="color:#991b1b">' + reason.replace(/[<>&]/g, '') + '</span>' : '') +
+        '</p>' +
+        '<div style="text-align:left;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.45;margin-bottom:14px">' +
+          '<b>Что помогает чаще всего:</b><br>' +
+          '• Выключите <b>VPN</b> или смените регион / сервер VPN<br>' +
+          '• Переключитесь между мобильной сетью и Wi-Fi<br>' +
+          '• Нажмите «Сбросить кэш», если открываете из Telegram' +
+        '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:8px">' +
+          '<button type="button" class="btn" id="boot_wd_retry" style="width:100%">🔄 Повторить загрузку</button>' +
+          '<button type="button" class="btn alt" id="boot_wd_clear" style="width:100%">🧹 Сбросить кэш и войти заново</button>' +
+          '<button type="button" class="btn alt sm" id="boot_wd_copy" style="width:100%">📋 Скопировать ссылку для браузера</button>' +
+        '</div>' +
+      '</div>';
+    var bRetry = document.getElementById('boot_wd_retry');
+    var bClear = document.getElementById('boot_wd_clear');
+    var bCopy = document.getElementById('boot_wd_copy');
+    if (bRetry) bRetry.onclick = function () { window.__RPL_HARD_RELOAD__(); };
+    if (bClear) bClear.onclick = function () { clearAllCachesAndReload(); };
+    if (bCopy) bCopy.onclick = function () {
+      var href = window.location.href;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(href).then(function () {
+            bCopy.textContent = '✓ Ссылка скопирована';
+          }).catch(function () {
+            bCopy.textContent = href;
+          });
+        } else {
+          bCopy.textContent = href;
+        }
+      } catch (e) {
+        bCopy.textContent = href;
+      }
+    };
+  }
+  window.__RPL_SHOW_BOOT_RECOVERY__ = showBootRecovery;
+
+  window.__RPL_BOOT_WATCHDOG__ = setTimeout(function () {
+    if (!window.__RPL_BOOTED__) {
+      showBootRecovery('Превышено время ожидания ответа от сервера.');
+    }
+  }, 9000);
+
+  window.addEventListener('error', function (ev) {
+    if (window.__RPL_BOOTED__) return;
+    var tgt = ev && ev.target;
+    if (tgt && tgt.tagName === 'SCRIPT' && tgt.src && tgt.src.indexOf('app_client') !== -1) {
+      showBootRecovery('Не загрузился основной скрипт приложения.');
+    }
+  }, true);
+})();
+</script>
+
+<script type="module" src="/src/app_client.js"></script>
+<script type="module" src="/src/ads_predictions_client.ts"></script>
+<script type="module" src="/src/away_logistics_client.ts"></script>
+<script type="module" src="/src/fines_fairplay_client.ts"></script>
+<script type="module" src="/src/match_bonuses_client.ts"></script>
+<script type="module" src="/src/player_morale_client.ts"></script>
+<script type="module" src="/src/club_bank_client.ts"></script>
+<script type="module" src="/src/channels_admin_client.ts"></script>
+<script type="module" src="/src/matchtv_show_client.ts"></script>
+<script type="module" src="/src/stadiums_client.ts"></script>
+<script type="module" src="/src/stadium_activities_client.ts"></script>
+<script type="module" src="/src/camps_tournaments_client.ts"></script>
+<script type="module" src="/src/advanced_stats_client.ts"></script>
+<datalist id="nat_list"><option value="Россия"><option value="Беларусь"><option value="Казахстан"><option value="Армения"><option value="Киргизия"><option value="Украина"><option value="Грузия"><option value="Азербайджан"><option value="Узбекистан"><option value="Таджикистан"><option value="Молдова"><option value="Сербия"><option value="Хорватия"><option value="Черногория"><option value="Босния и Герцеговина"><option value="Словения"><option value="Болгария"><option value="Румыния"><option value="Польша"><option value="Чехия"><option value="Словакия"><option value="Венгрия"><option value="Греция"><option value="Турция"><option value="Германия"><option value="Франция"><option value="Испания"><option value="Португалия"><option value="Италия"><option value="Англия"><option value="Нидерланды"><option value="Бельгия"><option value="Швейцария"><option value="Австрия"><option value="Дания"><option value="Швеция"><option value="Норвегия"><option value="Финляндия"><option value="Бразилия"><option value="Аргентина"><option value="Колумбия"><option value="Уругвай"><option value="Эквадор"><option value="Чили"><option value="Парагвай"><option value="Венесуэла"><option value="Мексика"><option value="США"><option value="Нигерия"><option value="Гана"><option value="Камерун"><option value="Сенегал"><option value="Кот-д’Ивуар"><option value="Мали"><option value="Марокко"><option value="Алжир"><option value="Египет"><option value="Япония"><option value="Китай"><option value="КНДР"><option value="Южная Корея"><option value="Индия"><option value="Бахрейн"><option value="Бангладеш"><option value="Бруней"><option value="Камбоджа"><option value="Иран"><option value="Ирак"><option value="Австралия"></datalist>
+<datalist id="nat_opp_main_list"><option value="Россия U21"><option value="Беларусь"><option value="Казахстан"><option value="Армения"><option value="Киргизия"><option value="Грузия"><option value="Азербайджан"><option value="Узбекистан"><option value="Таджикистан"><option value="Молдова"><option value="Сербия"><option value="Хорватия"><option value="Черногория"><option value="Босния и Герцеговина"><option value="Словения"><option value="Болгария"><option value="Румыния"><option value="Польша"><option value="Чехия"><option value="Словакия"><option value="Венгрия"><option value="Греция"><option value="Турция"><option value="Германия"><option value="Франция"><option value="Испания"><option value="Португалия"><option value="Италия"><option value="Англия"><option value="Нидерланды"><option value="Бельгия"><option value="Швейцария"><option value="Австрия"><option value="Дания"><option value="Швеция"><option value="Норвегия"><option value="Финляндия"><option value="Бразилия"><option value="Аргентина"><option value="Колумбия"><option value="Уругвай"><option value="Эквадор"><option value="Чили"><option value="Парагвай"><option value="Венесуэла"><option value="Мексика"><option value="США"><option value="Нигерия"><option value="Гана"><option value="Камерун"><option value="Сенегал"><option value="Кот-д’Ивуар"><option value="Мали"><option value="Марокко"><option value="Алжир"><option value="Египет"><option value="Япония"><option value="Китай"><option value="КНДР"><option value="Южная Корея"><option value="Индия"><option value="Бахрейн"><option value="Бангладеш"><option value="Бруней"><option value="Камбоджа"><option value="Иран"><option value="Ирак"><option value="Австралия"></datalist>
+<datalist id="nat_opp_u21_list"><option value="Россия"><option value="Беларусь U21"><option value="Сербия U21"><option value="Казахстан U21"><option value="Узбекистан U21"><option value="Армения U21"><option value="Азербайджан U21"><option value="Киргизия U21"><option value="Япония U21"><option value="Китай U21"><option value="КНДР U21"><option value="Индия U21"><option value="Бахрейн U21"><option value="Бангладеш U21"><option value="Бруней U21"><option value="Камбоджа U21"><option value="Турция U21"><option value="Бразилия U21"><option value="Аргентина U21"><option value="Беларусь"><option value="Казахстан"><option value="Армения"><option value="Киргизия"><option value="Грузия"><option value="Азербайджан"><option value="Узбекистан"><option value="Таджикистан"><option value="Молдова"><option value="Сербия"><option value="Хорватия"><option value="Черногория"><option value="Босния и Герцеговина"><option value="Словения"><option value="Болгария"><option value="Румыния"><option value="Польша"><option value="Чехия"><option value="Словакия"><option value="Венгрия"><option value="Греция"><option value="Турция"><option value="Бразилия"><option value="Аргентина"><option value="Япония"><option value="Китай"><option value="КНДР"><option value="Индия"><option value="Бахрейн"><option value="Бангладеш"><option value="Бруней"><option value="Камбоджа"><option value="Иран"><option value="Египет"></datalist>
+<div id="app-ver-tag" title="v1.0.1">v1.0.1</div>
+<script>
+(function () {
+  var el = document.getElementById('app-ver-tag');
+  if (!el) return;
+  var lastTapAt = 0;
+  var lastX = 0;
+  var lastY = 0;
+  el.addEventListener('dblclick', function (ev) {
+    ev.preventDefault();
+    if (typeof window.__RPL_CLEAR_AND_RELOAD__ === 'function') window.__RPL_CLEAR_AND_RELOAD__();
+  });
+  el.addEventListener('touchend', function (ev) {
+    var t = ev.changedTouches && ev.changedTouches[0];
+    var now = Date.now();
+    var x = t ? t.clientX : 0;
+    var y = t ? t.clientY : 0;
+    if (lastTapAt && (now - lastTapAt) < 420 && Math.abs(x - lastX) < 32 && Math.abs(y - lastY) < 32) {
+      lastTapAt = 0;
+      ev.preventDefault();
+      if (typeof window.__RPL_CLEAR_AND_RELOAD__ === 'function') window.__RPL_CLEAR_AND_RELOAD__();
+      return;
+    }
+    lastTapAt = now;
+    lastX = x;
+    lastY = y;
+  }, { passive: false });
+})();
+</script>
+</body>
+</html>

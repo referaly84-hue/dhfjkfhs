@@ -1,0 +1,22 @@
+# Используй этот конфиг, если привяжешь к VPS технический поддомен (например, origin.yourdomain.ru),
+# чтобы трафик между Layero и VPS шёл по HTTPS с автоматическим Let's Encrypt сертификатом.
+
+origin.yourdomain.ru {
+    encode zstd gzip
+
+    # Отдельная настройка без буферизации для SSE-трансляций матчей
+    @sse path /api/live/*
+    handle @sse {
+        reverse_proxy 127.0.0.1:3000 {
+            flush_interval -1
+            header_up Host {upstream_hostport}
+            header_up X-Real-IP {remote_host}
+        }
+    }
+
+    handle {
+        reverse_proxy 127.0.0.1:3000 {
+            header_up X-Real-IP {remote_host}
+        }
+    }
+}
