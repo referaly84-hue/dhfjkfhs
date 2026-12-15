@@ -134,6 +134,7 @@ import {
   resolveActor,
   scoreNationalCandidateWithVotes,
   settlePredictionsForFixture,
+  computePredictionLeaderboard,
   verifyAndConsumeAdProof,
   type AdServerContext,
 } from "./server_ads_predictions.ts";
@@ -232,6 +233,10 @@ import {
   registerBoardGoalsRoutes,
   type BoardGoalsContext,
 } from "./server_board_goals.ts";
+import {
+  registerFanAwardsRoutes,
+  type FanAwardsContext,
+} from "./server_fan_awards.ts";
 
 // src/logos.ts
 var OFFICIAL_SERVER_LOGOS = {
@@ -49212,6 +49217,27 @@ function getBoardGoalsCtx(): BoardGoalsContext {
   };
 }
 registerBoardGoalsRoutes(app, getBoardGoalsCtx());
+function getFanAwardsCtx(): FanAwardsContext {
+  return {
+    getDb: () => db,
+    save,
+    S,
+    team,
+    tn,
+    teamLogo,
+    compName: (id: string) => db.comps?.find((c: any) => c.id === id)?.name || id,
+    seasonFx,
+    getMatch: (id: string) => getMatch(id),
+    getCoachForTeam: (tid: string) => getCoachForTeam(tid),
+    admin,
+    fail,
+    uid,
+    resolveActor,
+    verifyAndConsumeAdProof,
+    getLeaderboard: (season?: string) => computePredictionLeaderboard(getAdsCtx(), season || S()),
+  };
+}
+registerFanAwardsRoutes(app, getFanAwardsCtx());
 function getChannelsCtx(): ChannelsServerContext {
   return {
     getDb: () => db,

@@ -1894,6 +1894,12 @@ export async function runAdsgramBlock(
     toast(`Для разговора с игроком требуется рекламный блок Adsgram #62767 (получен ${blockId || '—'}).`, true);
     return null;
   }
+  if (blockKey === 'fan_awards_vote' && blockId !== 'int-65712') {
+    hideLoadingBanner();
+    cancelSession('error', `Неверный Block ID: ${blockId || blockKey} (требуется int-65712)`);
+    toast(`Для голосования в «Зрительских симпатиях» требуется блок Adsgram int-65712 (получен ${blockId || '—'}).`, true);
+    return null;
+  }
 
   if (!isRealConfiguredSdkBlockId(blockId)) {
     hideLoadingBanner();
@@ -5601,6 +5607,7 @@ function catLabelRu(cat: string): string {
     case 'morale': return 'Настроение и состав';
     case 'logistics': return 'Логистика выездов';
     case 'community': return 'Работа с обществом';
+    case 'fan_awards': return 'Зрительские симпатии';
     default: return cat;
   }
 }
@@ -6134,7 +6141,7 @@ export async function renderAdminAdsTab(ab: HTMLElement, ov: any, _reloadAdmin: 
     } else if (ADM_ADS_SUBTAB === 'settings') {
       const defs: any[] = cfg.defs || [];
       const blocksMap = cfg.blocks || {};
-      const categories = ['sponsors', 'predictions', 'friendly', 'national', 'interview', 'transfers', 'morale', 'logistics', 'community'];
+      const categories = ['sponsors', 'predictions', 'friendly', 'national', 'interview', 'transfers', 'morale', 'logistics', 'community', 'fan_awards'];
 
       bodyHtml = `
         <div class="panel">

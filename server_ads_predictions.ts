@@ -5,7 +5,7 @@ import { familyNamesOf, isReserveOrYouthName } from './src/club_families.ts';
 export interface AdsgramBlockDef {
   key: string;
   label: string;
-  category: 'sponsors' | 'friendly' | 'predictions' | 'national' | 'interview' | 'transfers' | 'morale' | 'logistics' | 'community';
+  category: 'sponsors' | 'friendly' | 'predictions' | 'national' | 'interview' | 'transfers' | 'morale' | 'logistics' | 'community' | 'fan_awards';
   format: 'long' | 'short' | 'banner' | 'click_long';
   durationSec: number;
   requiresClick: boolean;
@@ -263,6 +263,16 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     requiresClick: true,
     defaultBlockId: 'int-63413',
     maxPerCycle: 5,
+  },
+  {
+    key: 'fan_awards_vote',
+    label: 'Зрительские симпатии — Голосование (месяц / полгода / год)',
+    category: 'fan_awards',
+    format: 'short',
+    durationSec: 5,
+    requiresClick: false,
+    defaultBlockId: 'int-65712',
+    maxPerCycle: 100,
   },
 ];
 
