@@ -2150,7 +2150,7 @@ export async function runAdsgramBlock(
           }, 200);
 
           // Watchdog if Task neither renders nor emits an error event
-          const watchdogMs = tgInitData ? 9000 : 2200;
+          const watchdogMs = tgInitData ? 17000 : 2200;
           watchdogTimer = setTimeout(() => {
             stopTaskPoll();
             if (!resolved && !taskEventSeen && document.body.contains(el) && taskEl.getBoundingClientRect().height <= 20) {
