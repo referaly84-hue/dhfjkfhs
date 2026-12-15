@@ -3793,6 +3793,10 @@ function drawChrome() {
   if (showCamps) {
     links.push(['#/tournaments', campsLabel, sbActive && S.st.seasonBreak.type === 'winter' ? '❄️' : '🏕️', 'main', sbActive]);
   }
+  const wrappedCfg = S.st?.wrappedConfig || null;
+  const showWrapped = !!(wrappedCfg?.enabled);
+  const wrappedTitles = { year: 'Итоги года', winter: 'Итоги зимы', spring: 'Итоги весны', summer: 'Итоги лета', autumn: 'Итоги осени' };
+  const wrappedLabel = wrappedTitles[wrappedCfg?.activePeriod] || 'Итоги года';
   links.push(
     ['#/leaders', 'Статистика', '📊', 'extra', false],
     ['#/transfers', 'Трансферы', '🔄', 'extra', false],
@@ -3801,6 +3805,7 @@ function drawChrome() {
     ['#/national', 'Сборная', '🇷🇺', 'extra', false],
     ['#/stadiums', 'Стадионы', '🏟️', 'extra', false]
   );
+  if (showWrapped) links.push(['#/wrapped', wrappedLabel, '✨', 'extra', true]);
   if (isAdmin) links.push(['#/weather', '🌤️ Погода', '🌤️', 'manage', false]);
   if (S.me?.role === 'club') links.push(['#/club', 'Мой клуб', '⚽', 'manage', true]);
   if (isAdmin) links.push(['#/club', 'Клуб', '⚽', 'manage', false], ['#/admin', 'Админка', '⚙️', 'manage', true]);
@@ -4004,8 +4009,10 @@ function route() {
     obs = new MutationObserver(() => cancelLoader());
     obs.observe(app, { childList: true });
   }
-  const R = { '': pgHome, undefined: pgHome, table: pgTable, fixtures: pgFixtures, tournaments: async (app, a) => (await ensureCamps()).renderPublicTournamentsPage(app, a, { api, act, e, fmtD, teamLogo, teamName, toast, getTeams: () => S.st?.teams || [], isAdmin: () => S.me?.role === 'admin' }), match: pgMatch, draw: pgDraw, leaders: (app, a, b) => pgLeaders(app, a, b), transfers: pgTransfers, 'fair-play': (app) => pgLeaders(app, 'fairplay'), predictions: async (app) => (await ensureExt()).renderPredictionsPage(app), tv: async (app) => (await ensureMatchTv()).renderMatchTvPage(app), national: pgNational, stadiums: async (app, a) => (await ensureStadiums()).renderStadiumsPage(app, a), 'peoples-rating': (app) => pgLeaders(app, 'peoples'), weather: (app, a, b) => { if (S.me?.role !== 'admin') { location.hash = '#/'; return pgHome(app); } return pgWeather(app, a, b); }, regulations: pgHome, club: pgClub, admin: pgAdmin, login: pgLogin, team: pgTeamStats };
-  Promise.resolve((R[page] || pgHome)(app, a, b)).catch(x => {
+  const [, rawPage, rawA, rawB, rawC] = (location.hash || '#/').split('?')[0].split('/');
+  const hashQuery = new URLSearchParams((location.hash || '').split('?')[1] || '');
+  const R = { '': pgHome, undefined: pgHome, table: pgTable, fixtures: pgFixtures, tournaments: async (app, a) => (await ensureCamps()).renderPublicTournamentsPage(app, a, { api, act, e, fmtD, teamLogo, teamName, toast, getTeams: () => S.st?.teams || [], isAdmin: () => S.me?.role === 'admin' }), match: pgMatch, draw: pgDraw, leaders: (app, a, b) => pgLeaders(app, a, b), transfers: pgTransfers, 'fair-play': (app) => pgLeaders(app, 'fairplay'), predictions: async (app) => (await ensureExt()).renderPredictionsPage(app), wrapped: async (app) => (await ensureAnalytics()).renderWrappedPage(app, { api, e, fmtD, toast, teamLogo, isAdmin: () => S.me?.role === 'admin' }, rawA === 'team' && rawB ? { teamId: decodeURIComponent(rawB), period: hashQuery.get('period') || undefined, year: hashQuery.get('year') || undefined } : rawA === 'tg' && rawB ? { tgId: decodeURIComponent(rawB), period: hashQuery.get('period') || undefined, year: hashQuery.get('year') || undefined } : rawA === 'period' && rawB ? { period: decodeURIComponent(rawB), year: rawC ? decodeURIComponent(rawC) : undefined, teamId: hashQuery.get('team') || undefined } : undefined), tv: async (app) => (await ensureMatchTv()).renderMatchTvPage(app), national: pgNational, stadiums: async (app, a) => (await ensureStadiums()).renderStadiumsPage(app, a), 'peoples-rating': (app) => pgLeaders(app, 'peoples'), weather: (app, a, b) => { if (S.me?.role !== 'admin') { location.hash = '#/'; return pgHome(app); } return pgWeather(app, a, b); }, regulations: pgHome, club: pgClub, admin: pgAdmin, login: pgLogin, team: pgTeamStats };
+  Promise.resolve((R[rawPage] || pgHome)(app, a, b)).catch(x => {
     if (rSeq === ROUTE_SEQ && app && app.isConnected) {
       app.innerHTML = `<div class="panel warn">${e(x.message)}</div>`;
     }
@@ -18484,6 +18491,7 @@ async function pgAdmin(app) {
     ['transfers', `Трансферы${ov.transfers.length ? ' (' + ov.transfers.length + ')' : ''}`],
     ['budget', 'Бюджет'],
     ['fines', '⚖️ КДК и Фэйр-плэй'],
+    ['platform_stats', '📈 Статистика'],
     ['participants', '👥 Участники'],
     ['users_rating', '🏆 Рейтинг активности'],
     ['bot_msg', '✉️ Рассылка в бот'],
@@ -20101,6 +20109,27 @@ async function pgAdmin(app) {
     ab.querySelectorAll('[data-tm-team]').forEach(b => b.onclick = () => {
       const t = T.find(x => x.id === b.dataset.tmTeam);
       if (t) openTransfermarktModal(t);
+    });
+  }
+  else if (AT === 'platform_stats') {
+    ensureAnalytics().then(m => {
+      if (renderSeq !== ADMIN_RENDER_SEQ || !ab.isConnected) return;
+      return m.renderAdminPlatformStatsTab(ab, {
+        api,
+        e,
+        fmtD,
+        toast,
+        teamLogo,
+        isAdmin: () => true,
+        onConfigChanged: (cfg) => {
+          if (S.st) S.st.wrappedConfig = cfg;
+          drawChrome();
+        },
+      });
+    }).catch(err => {
+      if (renderSeq === ADMIN_RENDER_SEQ && ab.isConnected) {
+        ab.innerHTML = `<div class="panel warn">${e(err.message)}</div>`;
+      }
     });
   }
   else if (AT === 'participants') {
@@ -30184,6 +30213,18 @@ function ensureAdvStats() {
     const check = () => {
       if (window.__RPL_ADV_STATS__) return resolve(window.__RPL_ADV_STATS__);
       if (Date.now() - started > 10000) return reject(new Error('Модуль расширенной статистики не загрузился'));
+      setTimeout(check, 20);
+    };
+    check();
+  });
+}
+function ensureAnalytics() {
+  if (window.__RPL_ANALYTICS__) return Promise.resolve(window.__RPL_ANALYTICS__);
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    const check = () => {
+      if (window.__RPL_ANALYTICS__) return resolve(window.__RPL_ANALYTICS__);
+      if (Date.now() - started > 10000) return reject(new Error('Модуль статистики и итогов года не загрузился'));
       setTimeout(check, 20);
     };
     check();

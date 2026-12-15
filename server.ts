@@ -222,6 +222,11 @@ import {
   registerAdvancedStatsRoutes,
   type AdvancedStatsServerContext,
 } from "./server_advanced_stats.ts";
+import {
+  getWrappedConfig,
+  registerAnalyticsWrappedRoutes,
+  type AnalyticsWrappedContext,
+} from "./server_analytics_wrapped.ts";
 
 // src/logos.ts
 var OFFICIAL_SERVER_LOGOS = {
@@ -30772,6 +30777,7 @@ app.get("/api/state", (req, res) => {
     timeMode: db.settings.timeMode || "game",
     auto: !!db.settings.auto,
     campsTabEnabled: !!db.settings?.campsTabEnabled,
+    wrappedConfig: getWrappedConfig(db),
     seasonBreak: getSeasonBreakState(),
     legionLimit: getRplLegionLimit(S()),
     transferWindow: getTransferWindowState(),
@@ -49010,6 +49016,28 @@ function getAdvancedStatsCtx(): AdvancedStatsServerContext {
   };
 }
 registerAdvancedStatsRoutes(app, getAdvancedStatsCtx());
+function getAnalyticsWrappedCtx(): AnalyticsWrappedContext {
+  return {
+    getDb: () => db,
+    save,
+    S,
+    admin,
+    fail,
+    team,
+    tn,
+    teamLogo,
+    compOf,
+    compName,
+    seasonFx,
+    table,
+    ensureMatches,
+    getMatch: (id: string) => getMatch(id),
+    getPresenceSummary,
+    getActiveClients: () => Array.from(activeClientsMap.values()),
+    resolveActor,
+  };
+}
+registerAnalyticsWrappedRoutes(app, getAnalyticsWrappedCtx());
 function getChannelsCtx(): ChannelsServerContext {
   return {
     getDb: () => db,
